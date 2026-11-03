@@ -67,9 +67,8 @@ model responses, so it needs no API credentials.
 ## React frontend
 
 The frontend is a responsive implementation of the supplied Orbita design,
-branded **Smart E-Commerce & Inventory Agent**. It runs independently from
-the Python sales agent. Its catalog, chat replies, sign-in, checkout, and
-admin actions currently use local demo data; no API connection is configured.
+branded **Smart E-Commerce & Inventory Agent**. Storefront chat sends requests
+to the Python Sales Agent. Sign-in, checkout, and admin actions use local demo data.
 
 ### Requirements
 
@@ -89,8 +88,32 @@ npm run dev
 
 Open the local URL printed by Vite, normally `http://localhost:5173`.
 If you already cloned the repository, start with `npm ci` in its root.
-The frontend does not require a Python environment, database, API key, or
-backend server. Stop the development server with **Ctrl+C**.
+Browsing the demo storefront works with Vite alone. Start the Sales API to
+enable recommendations in chat. Stop the development server with **Ctrl+C**.
+
+### Run a live Sales Agent demo
+
+From the repository root in PowerShell, install the Python dependencies and
+set `OPENAI_API_KEY` in that terminal. Run these commands in the same terminal.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:SALES_QDRANT_PATH = ".sales-qdrant"
+$env:SALES_QDRANT_COLLECTION = "sales_demo"
+.\.venv\Scripts\python.exe -m backend.app.seed_catalog
+.\.venv\Scripts\python.exe -m uvicorn backend.app.sales_api:app --host 127.0.0.1 --port 8000
+```
+
+The seed indexes the six storefront products from `src/catalog.json` using the
+configured OpenAI embedding model. It upserts by stable numeric ID. Stop the
+API before reseeding because embedded Qdrant locks its storage directory.
+Use a fresh directory if you change the embedding model. To use a Qdrant
+server instead, leave `SALES_QDRANT_PATH` unset and set `SALES_QDRANT_URL`.
+
+Start Vite in a second terminal. Open chat and try **Headphones under $150 USD**.
+The storefront shows the returned catalog products and lets you add matching
+items to the cart. Vite proxies `POST /api/sales/chat` to port 8000 in dev and
+preview. A deployed storefront needs the same route forwarded to the API.
 
 ### Build and preview
 
@@ -113,8 +136,8 @@ are in `public/assets/FONT-LICENSES.txt`.
   delivery fields, and place a demo order without collecting payment.
 - **Orders:** view sample and newly created orders, filter by status, and
   open the assistant for tracking or a return request.
-- **Chat:** local scripted responses, product suggestions, and conversation
-  reset. This screen is not connected to a live AI model or human operator.
+- **Chat:** Sales Agent product recommendations, follow-up messages, and
+  conversation reset.
 - **Sign-in:** a clearly labeled demo form; no account is created or authenticated.
 - **Back office:** select **For your shop** to view sample stock activity and
   approve or send back a sample purchase order.
@@ -140,7 +163,8 @@ reset the saved demo data. Navigation and other UI state reset on reload.
 ### Frontend source layout
 
 ```text
-src/App.jsx          Screens, catalog, and local demo interactions
+src/App.jsx          Screens, Sales API client, and local demo interactions
+src/catalog.json     Shared storefront and Qdrant demo catalog
 src/styles.css       Theme, component styles, and responsive layouts
 src/main.jsx         React entry point
 public/assets/       Bundled fonts and license notices

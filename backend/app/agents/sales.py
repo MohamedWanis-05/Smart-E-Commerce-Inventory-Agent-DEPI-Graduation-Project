@@ -202,15 +202,26 @@ def build_sales_agent(model, catalog):
     return graph.compile()
 
 
-def create_sales_agent():
-    model = ChatOpenAI(model=os.getenv("SALES_MODEL", "gpt-4o-mini"), temperature=0)
-    embeddings = OpenAIEmbeddings(
+def create_embeddings():
+    return OpenAIEmbeddings(
         model=os.getenv("SALES_EMBEDDING_MODEL", "text-embedding-3-small")
     )
-    client = QdrantClient(
+
+
+def create_qdrant_client():
+    local_path = os.getenv("SALES_QDRANT_PATH")
+    if local_path:
+        return QdrantClient(path=local_path)
+    return QdrantClient(
         url=os.getenv("SALES_QDRANT_URL", "http://localhost:6333"),
         api_key=os.getenv("QDRANT_API_KEY") or None,
     )
+
+
+def create_sales_agent():
+    model = ChatOpenAI(model=os.getenv("SALES_MODEL", "gpt-4o-mini"), temperature=0)
     return build_sales_agent(
-        model, QdrantCatalog(client, embeddings, os.getenv("SALES_QDRANT_COLLECTION", "products"))
+        model, QdrantCatalog(
+            create_qdrant_client(), create_embeddings(), os.getenv("SALES_QDRANT_COLLECTION", "products")
+        )
     )

@@ -1,13 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-const initialProducts = [
-  { id: 'sony', name: 'Sony WH-CH720N', category: 'Audio', price: 149.99, oldPrice: 179.99, tone: 'lavender', kind: 'headphones', label: 'BEST SELLER', rating: '4.8', stock: 'In stock', description: 'Lightweight noise cancelling headphones with rich sound and all-day comfort.' },
-  { id: 'wireless', name: 'Wireless Headphones', category: 'Audio', price: 159.99, tone: 'peach', kind: 'earbuds', label: 'LOW STOCK', rating: '4.6', stock: 'Only 4 left', description: 'A compact pair with clear calls, quick pairing, and a comfortable fit.' },
-  { id: 'pebble', name: 'Pebble Mini Speaker', category: 'Audio', price: 79, tone: 'pink', kind: 'speaker', label: 'JUST IN', rating: '4.9', stock: 'In stock', description: 'Big, warm sound in a little speaker made for wherever the day takes you.' },
-  { id: 'runner', name: 'Everyday Run Pack', category: 'Outdoors', price: 64, tone: 'lime', kind: 'bag', label: 'COMMUNITY PICK', rating: '4.7', stock: 'In stock', description: 'A lightweight running belt with room for your phone, keys, and a little snack.' },
-  { id: 'mug', name: 'Cloud Ceramic Mug', category: 'Home', price: 28, tone: 'blue', kind: 'mug', label: 'HAND FINISHED', rating: '4.9', stock: 'In stock', description: 'A handmade, soft-glazed mug for slow mornings and long conversations.' },
-  { id: 'watch', name: 'Daylight Smart Watch', category: 'Tech', price: 189, tone: 'cream', kind: 'watch', label: 'STAFF FAVORITE', rating: '4.5', stock: 'In stock', description: 'Thoughtful health and activity tracking with a bright, easy-to-read display.' },
-];
+import initialProducts from './catalog.json';
 
 const initialCart = [
   { id: 'sony', quantity: 1 },
@@ -80,8 +73,8 @@ function App() {
   const [orderFilter, setOrderFilter] = useState('All');
   const [showAllProducts, setShowAllProducts] = useState(false);
   const [scrollTarget, setScrollTarget] = useState('');
-  const chatReplyTimers = useRef([]);
-  const chatGeneration = useRef(0);
+  const chatRequest = useRef(null);
+  const [sending, setSending] = useState(false);
   const modalRef = useRef(null);
   const priorFocus = useRef(null);
 
@@ -149,21 +142,46 @@ function App() {
     persistCart([]); navigate('orders'); notify('Order placed — your demo order is on its way!');
   };
   const startNewChat = () => {
-    chatReplyTimers.current.forEach(timer => window.clearTimeout(timer));
-    chatReplyTimers.current = [];
-    chatGeneration.current += 1;
+    chatRequest.current?.abort();
+    chatRequest.current = null;
+    setSending(false);
     setChatMessages([{ from: 'agent', text: 'Hey there! What can I help you find today?' }]);
   };
-  const sendChat = (text = chatInput) => {
-    if (!text.trim()) return;
-    const clean = text.trim(); setChatMessages(prev => [...prev, { from: 'you', text: clean }]); setChatInput('');
-    const match = /order|track/i.test(clean) ? 'Order #123 is on its way and is expected to arrive soon. You can follow the latest updates in Your orders.' : /return/i.test(clean) ? 'Of course. Most items can be returned within 30 days. I can help start a return whenever you are ready.' : /gift|runner/i.test(clean) ? 'The Everyday Run Pack is a thoughtful pick for a runner. It is light, practical, and in stock right now.' : 'I would start with the Sony WH-CH720N. It has great noise cancelling, long battery life, and comes in under your $200 budget.';
-    const generation = chatGeneration.current;
-    const timer = window.setTimeout(() => {
-      chatReplyTimers.current = chatReplyTimers.current.filter(item => item !== timer);
-      if (generation === chatGeneration.current) setChatMessages(prev => [...prev, { from: 'agent', text: match, product: /headphone|commute|under/i.test(clean) }]);
-    }, 550);
-    chatReplyTimers.current.push(timer);
+
+  const sendChat = async (text = chatInput) => {
+    const message = text.trim();
+    if (!message || chatRequest.current) return;
+    const history = chatMessages.filter(msg => !msg.error).slice(-12)
+      .map(msg => ((msg.from === 'you' ? 'Customer: ' : 'Assistant: ') + msg.text).slice(0, 2000));
+    const controller = new AbortController();
+    chatRequest.current = controller;
+    setSending(true);
+    setChatMessages(prev => [...prev, { from: 'you', text: message }]);
+    setChatInput('');
+    try {
+      const response = await fetch('/api/sales/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, history }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('Sales request failed');
+      const result = await response.json();
+      if (!controller.signal.aborted) {
+        setChatMessages(prev => [...prev, { from: 'agent', text: result.reply, products: result.products }]);
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setChatMessages(prev => [...prev, {
+          from: 'agent', error: true, text: 'The Sales Agent is unavailable. Please try again.',
+        }]);
+      }
+    } finally {
+      if (chatRequest.current === controller) {
+        chatRequest.current = null;
+        setSending(false);
+      }
+    }
   };
 
   const navLinks = [['shop', 'Shop'], ['team', 'The team'], ['orders', 'Orders'], ['returns', 'Returns']];
@@ -220,7 +238,13 @@ function App() {
     </main>;
   };
 
-  const chatPage = () => <main className="chat-page wrap"><div className="chat-side"><span className="eyebrow">A FRIENDLY FACE, EVERY TIME</span><h1><span>Tell us the</span><em>whole thing.</em></h1><p>Our little team is here to help find your next favorite, follow a package, or sort out a return.</p><div className="chat-agent-list"><div><span className="agent-dot concierge-dot">☀</span><p><b>Concierge</b><small>Your first hello</small></p><i/></div><div><span className="agent-dot finder-dot">⌕</span><p><b>Finder</b><small>Knows the good stuff</small></p><i/></div><div><span className="agent-dot helper-dot">↗</span><p><b>Helper</b><small>Here for the details</small></p><i/></div></div><div className="human-note">✳ &nbsp; Got a tricky one? A real human will always jump in.</div></div><section className="chat-window"><header className="chat-header"><div className="chat-person"><span className="assistant-avatar"><Icon name="sparkle" size={18}/></span><div><b>Your shopping team</b><small><i/> Usually here in a few seconds</small></div></div><button className="icon-btn" onClick={startNewChat} aria-label="New conversation"><Icon name="plus"/></button></header><div className="chat-topic"><span>✳</span> A little help, right this way <small>Today · just now</small></div><div className="chat-body">{chatMessages.map((msg, i) => <div key={i} className={`message-row ${msg.from}`}><span className="message-avatar">{msg.from === 'agent' ? <Icon name="sparkle" size={15}/> : 'M'}</span><div className="message-bubble">{msg.text}{msg.product && <div className="chat-product"><div className="mini-art"><ProductArt kind="headphones" tone="lavender" compact/></div><div><b>Sony WH-CH720N</b><small>Noise cancelling · $149.99</small></div><button onClick={() => addToCart('sony')}>Add</button></div>}</div></div>)}{!chatMessages.length && <div className="chat-welcome"><span>✳</span><b>Fresh start!</b><small>What can we help with?</small></div>}</div><div className="chat-quick">{['Find a gift', 'Track my order', 'Start a return'].map(t => <button key={t} onClick={() => sendChat(t)}>{t} <Icon name="arrow" size={13}/></button>)}</div><form className="chat-composer" onSubmit={e => { e.preventDefault(); sendChat(); }}><input value={chatInput} onChange={e => setChatInput(e.target.value)} placeholder="Tell us what's on your mind…" aria-label="Message your shopping team"/><button disabled={!chatInput.trim()} aria-label="Send message"><Icon name="arrow" size={19}/></button></form><p className="chat-disclaimer">Your shopping team is a demo experience.</p></section></main>;
+  const chatPage = () => <main className="chat-page wrap"><div className="chat-side"><span className="eyebrow">A FRIENDLY FACE, EVERY TIME</span><h1><span>Tell us the</span><em>whole thing.</em></h1><p>Our little team is here to help find your next favorite, follow a package, or sort out a return.</p><div className="chat-agent-list"><div><span className="agent-dot concierge-dot">☀</span><p><b>Concierge</b><small>Your first hello</small></p><i/></div><div><span className="agent-dot finder-dot">⌕</span><p><b>Finder</b><small>Knows the good stuff</small></p><i/></div><div><span className="agent-dot helper-dot">↗</span><p><b>Helper</b><small>Here for the details</small></p><i/></div></div><div className="human-note">✳ &nbsp; Got a tricky one? A real human will always jump in.</div></div><section className="chat-window"><header className="chat-header"><div className="chat-person"><span className="assistant-avatar"><Icon name="sparkle" size={18}/></span><div><b>Your shopping team</b><small><i/> Usually here in a few seconds</small></div></div><button className="icon-btn" onClick={startNewChat} aria-label="New conversation"><Icon name="plus"/></button></header><div className="chat-topic"><span>✳</span> A little help, right this way <small>Today · just now</small></div><div className="chat-body">{chatMessages.map((msg, i) => <div key={i} className={`message-row ${msg.from}`}><span className="message-avatar">{msg.from === 'agent' ? <Icon name="sparkle" size={15}/> : 'M'}</span><div className="message-bubble">{msg.text}{msg.products?.map(item => {
+      const product = products.find(p => p.catalogId === item.id);
+      return <div className="chat-product" key={item.id}>
+        <div><b>{item.name}</b><small>{item.currency} {item.price.toFixed(2)} · {item.reason}</small></div>
+        {product && <button onClick={() => addToCart(product.id)}>Add</button>}
+      </div>;
+    })}</div></div>)}{!chatMessages.length && <div className="chat-welcome"><span>✳</span><b>Fresh start!</b><small>What can we help with?</small></div>}</div><div className="chat-quick">{['Find a gift', 'Headphones under $150 USD', 'Find a running accessory'].map(t => <button key={t} disabled={sending} onClick={() => sendChat(t)}>{t} <Icon name="arrow" size={13}/></button>)}</div><form className="chat-composer" onSubmit={e => { e.preventDefault(); sendChat(); }}><input maxLength={2000} value={chatInput} onChange={e => setChatInput(e.target.value)} placeholder="Tell us what's on your mind…" aria-label="Message your shopping team"/><button disabled={sending || !chatInput.trim()} aria-label="Send message"><Icon name="arrow" size={19}/></button></form><p className="chat-disclaimer">{sending ? 'Searching the catalog…' : 'Ask for product recommendations.'}</p></section></main>;
 
   const signInPage = () => <main className="signin-page wrap"><div className="signin-art"><div className="signin-art-circle"><span>✿</span><div className="signin-product">☕</div><div className="signin-asterisk">✳</div></div><div className="signin-quote">“The best finds feel<br/>like they were waiting<br/>for you.” <span>— your shopping team</span></div><div className="sign-decoration deco-one">✦</div><div className="sign-decoration deco-two">♥</div></div><section className="signin-card"><span className="eyebrow">YOUR LITTLE CORNER OF THE INTERNET</span><h1>Welcome<br/>back<span>.</span></h1><p>Sign in to pick up right where you left off.</p><form onSubmit={e => { e.preventDefault(); setSignedIn(true); notify('Welcome back — this is a demo sign-in.'); navigate('orders'); }}><label>Email address<input type="email" required placeholder="you@example.com" autoComplete="email"/></label><label>Password<div className="password-wrap"><input type="password" required minLength="4" placeholder="Your password" autoComplete="current-password"/><button type="button" onClick={() => notify('Password reset is part of the demo experience.')}>Forgot?</button></div></label><button className="btn dark full">Sign in <Icon name="arrow" size={16}/></button></form><div className="or-line"><span/> or <span/></div><button className="btn outline full" onClick={() => { setSignedIn(true); notify('Welcome! Demo account created.'); navigate('shop'); }}>Create a demo account <Icon name="arrow" size={16}/></button><p className="demo-signin-note"><Icon name="sparkle" size={15}/> Demo sign-in only. Your details stay on this device.</p></section></main>;
 
