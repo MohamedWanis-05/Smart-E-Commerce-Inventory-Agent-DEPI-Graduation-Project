@@ -93,6 +93,17 @@ enable recommendations in chat. Stop the development server with **Ctrl+C**.
 
 ### Run a live Sales Agent demo
 
+For credential-free local chat, run these two lines in Command Prompt from
+the project root. Local mode searches the shared catalog by keyword and USD
+budget and starts without a Qdrant seed.
+
+```cmd
+set "SALES_MODE=local"
+.\.venv\Scripts\python.exe -m uvicorn backend.app.sales_api:app --host 127.0.0.1 --port 8000
+```
+
+### Run with OpenAI and Qdrant
+
 From the repository root in PowerShell, install the Python dependencies and
 set `OPENAI_API_KEY` in that terminal. Run these commands in the same terminal.
 

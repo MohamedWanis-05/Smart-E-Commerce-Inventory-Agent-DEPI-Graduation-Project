@@ -1,4 +1,5 @@
 import logging
+import os
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException
@@ -6,10 +7,17 @@ from pydantic import BaseModel, Field, StringConstraints
 from typing import Annotated
 
 from .agents.sales import create_sales_agent
+from .local_sales import LocalSales
 
 app = FastAPI()
 ChatText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
-sales_agent = lru_cache(maxsize=1)(create_sales_agent)
+
+
+@lru_cache(maxsize=1)
+def sales_agent():
+    if os.getenv("SALES_MODE") == "local":
+        return LocalSales()
+    return create_sales_agent()
 
 
 class ChatRequest(BaseModel):
