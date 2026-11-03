@@ -19,7 +19,7 @@ An end-to-end **Agentic AI** solution built for modern e-commerce brands. This s
 * **LLMs:** OpenAI GPT-4o / Claude 3.5 Sonnet
 * **Vector DB:** Qdrant / Pinecone
 * **Validation:** Pydantic (Structured Outputs)
-* **Frontend:** Streamlit / Next.js
+* **Frontend:** React 19 / Vite 8
 * **Backend:** Python 3.11+
 
 ## Sales Agent
@@ -63,3 +63,94 @@ when the Qdrant server requires authentication.
 Run the local regression suite with
 `python -m unittest discover -s tests -v`. It uses in-memory Qdrant and mocked
 model responses, so it needs no API credentials.
+
+## React frontend
+
+The frontend is a responsive implementation of the supplied Orbita design,
+branded **Smart E-Commerce & Inventory Agent**. It runs independently from
+the Python sales agent. Its catalog, chat replies, sign-in, checkout, and
+admin actions currently use local demo data; no API connection is configured.
+
+### Requirements
+
+- Node.js 22.12 or newer (Node.js 24 LTS recommended), or Node.js 20.19+.
+- npm, included with Node.js.
+
+### Run the frontend
+
+From the repository root:
+
+```sh
+git clone https://github.com/MohamedWanis-05/Smart-E-Commerce-Inventory-Agent-DEPI-Graduation-Project.git
+cd Smart-E-Commerce-Inventory-Agent-DEPI-Graduation-Project
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite, normally `http://localhost:5173`.
+If you already cloned the repository, start with `npm ci` in its root.
+The frontend does not require a Python environment, database, API key, or
+backend server. Stop the development server with **Ctrl+C**.
+
+### Build and preview
+
+```sh
+npm run build
+npm run preview
+```
+
+The production files are generated in `dist/`. The preview command normally
+serves them at `http://localhost:4173`; use the URL printed in the terminal.
+The app uses local fonts for Onest and Red Hat Mono, and loads Bagel Fat One
+from Google Fonts, with a fallback font when unavailable. Font license notices
+are in `public/assets/FONT-LICENSES.txt`.
+
+### Screens and demo flows
+
+- **Storefront:** suggested searches, category and price sorting, product
+  details, favorites feedback, and an expandable catalog.
+- **Cart and checkout:** add/remove products, change quantities, validate
+  delivery fields, and place a demo order without collecting payment.
+- **Orders:** view sample and newly created orders, filter by status, and
+  open the assistant for tracking or a return request.
+- **Chat:** local scripted responses, product suggestions, and conversation
+  reset. This screen is not connected to a live AI model or human operator.
+- **Sign-in:** a clearly labeled demo form; no account is created or authenticated.
+- **Back office:** select **For your shop** to view sample stock activity and
+  approve or send back a sample purchase order.
+
+Cart and demo orders persist in the current browser using `localStorage`
+keys `smart-commerce-cart` and `smart-commerce-orders`. Delivery fields and
+passwords are not saved. Clear those two keys in browser developer tools to
+reset the saved demo data. Navigation and other UI state reset on reload.
+
+### Frontend changes in this update
+
+- Added the React/Vite application, npm lockfile, and responsive screens.
+- Adapted the design's lavender, navy, orange, pink, and lime palette and
+  typography to the repository's product name.
+- Replaced muted gray text with navy on light surfaces and light text on
+  dark panels throughout the application.
+- Fixed the overlapping chat heading at desktop and mobile widths.
+- Added delivery validation, cart totals, demo order persistence, computed
+  purchase-order totals, and working catalog expansion and team navigation.
+- Added keyboard focus handling and Escape dismissal to product dialogs,
+  and prevented pending chat replies from leaking into a reset conversation.
+
+### Frontend source layout
+
+```text
+src/App.jsx          Screens, catalog, and local demo interactions
+src/styles.css       Theme, component styles, and responsive layouts
+src/main.jsx         React entry point
+public/assets/       Bundled fonts and license notices
+index.html           Application HTML and product metadata
+vite.config.js       React/Vite configuration
+package.json         Frontend dependencies and run/build/preview commands
+```
+
+Frontend validation: `npm run build`, plus manual desktop and mobile browser
+checks for search, cart totals, required delivery fields, order creation,
+admin approval, catalog expansion, navigation, chat reset, and dialog keyboard
+controls. No automated frontend test suite is configured. Backend tests remain
+available using the command documented in the Sales Agent section above.

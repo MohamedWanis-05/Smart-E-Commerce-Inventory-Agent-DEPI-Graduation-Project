@@ -1,3 +1,23 @@
 .venv/
 .env
 __pycache__/
+*.py[cod]
+
+# Frontend dependencies and generated output
+node_modules/
+dist/
+*.local
+.DS_Store
+
+# Local design exploration and integration backups
+design-reference/
+.integration-backup/
+docs/*.png
+docs/implementation-plan.md
+docs/verification.md
+
+# Only the fonts used by the application belong in the frontend bundle.
+public/assets/*
+!public/assets/0e672cfc-4e68-4252-ac21-cc5283f8adeb.woff2
+!public/assets/ae94b479-ed17-4d43-98c1-090d35fcc707.woff2
+!public/assets/FONT-LICENSES.txt
