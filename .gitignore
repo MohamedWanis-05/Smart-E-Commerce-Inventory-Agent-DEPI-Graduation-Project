@@ -2,6 +2,7 @@
 .env
 __pycache__/
 *.py[cod]
+.vscode/
 
 # Frontend dependencies and generated output
 node_modules/
