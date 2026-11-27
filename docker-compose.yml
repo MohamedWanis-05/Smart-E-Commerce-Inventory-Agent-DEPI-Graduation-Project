@@ -1,0 +1,33 @@
+# Local infrastructure for development (Blueprint Phase 1).
+#   docker compose up -d        start PostgreSQL + Qdrant
+#   docker compose down         stop them (data is kept in the volumes)
+#   docker compose down -v      stop them AND delete all data
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: souq-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-souq}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-souq_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-souq}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.14.1
+    container_name: souq-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+volumes:
+  postgres_data:
+  qdrant_data:
