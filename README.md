@@ -64,6 +64,46 @@ Run the local regression suite with
 `python -m unittest discover -s tests -v`. It uses in-memory Qdrant and mocked
 model responses, so it needs no API credentials.
 
+## Database (PostgreSQL)
+
+Requires Docker Desktop. From the repository root:
+
+```powershell
+copy .env.example .env
+docker compose up -d                                   # PostgreSQL 16 + Qdrant
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\alembic.exe upgrade head               # create the tables
+.\.venv\Scripts\python.exe -m backend.app.db.seed      # demo catalog + 45 days of sales
+```
+
+Reseed with `python -m backend.app.db.seed --reset`. After changing a model in
+`backend/app/models/`, create a migration with
+`alembic revision --autogenerate -m "describe the change"`, review it, then run
+`alembic upgrade head`. Migrations, not `schema.sql`, are the source of truth.
+
+| Path | Contents |
+|------|----------|
+| `backend/app/core/config.py` | Settings (`DATABASE_URL`, `.env` loading) |
+| `backend/app/db/session.py` | Engine, `session_scope()`, FastAPI `get_db()` |
+| `backend/app/models/` | SQLAlchemy models for every Blueprint table |
+| `backend/app/db/migrations/` | Alembic migrations |
+| `backend/app/db/seed.py` | Demo data from `src/catalog.json` |
+| `backend/app/db/inventory_port.py` | `PostgresInventoryPort` for the Inventory Agent |
+
+Additions to the Blueprint schema, required by the Inventory Agent:
+`inventory.quantity_reserved`, `products.currency`, `supplier_products`
+(lead time, pack size, unit cost, preferred supplier) and `stock_alerts`.
+Daily sales come from `inventory_transactions` rows with `reason = 'sale'`.
+
+Run the Inventory Agent once against the database:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from backend.app.db.inventory_port import PostgresInventoryPort; from backend.app.agents.inventory.factory import create_inventory_agent; print(create_inventory_agent(PostgresInventoryPort()).run_cycle())"
+```
+
+Database integration tests run only when `TEST_DATABASE_URL` points at an empty,
+disposable database; see `tests/test_db.py`.
+
 ## React frontend
 
 The frontend is a responsive implementation of the supplied Orbita design,

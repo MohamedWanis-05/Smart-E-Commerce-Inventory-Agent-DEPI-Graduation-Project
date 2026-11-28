@@ -104,7 +104,7 @@ def sales_velocity(daily_sales: list[int]) -> float:
     """Units per day = units sold in the last 30 days / 30 (TC-INV-01)."""
     window = daily_sales[-VELOCITY_WINDOW_DAYS:]
     if not window:
-        return 0,0
+        return 0.0
     return sum(window) / len(window)
 
 
