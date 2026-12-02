@@ -78,7 +78,7 @@ class TestDatabase(unittest.TestCase):
 
         with self.factory() as db:
             statuses = set(db.scalars(select(PurchaseOrder.status)))
-            self.assertEqual(statuses, {"draft"})
+            self.assertEqual(statuses, {"pending_approval"})
             self.assertEqual(db.scalar(select(func.count()).select_from(StockAlert)),
                              first.alerts_created)
 

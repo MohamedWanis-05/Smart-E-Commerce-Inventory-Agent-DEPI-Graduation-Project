@@ -1,26 +1,32 @@
 # 🛒 Smart E-Commerce & Inventory Agent
 
-An end-to-end **Agentic AI** solution built for modern e-commerce brands. This system leverages multi-agent workflows, Retrieval-Augmented Generation (RAG), and structured JSON schema validation to automate inventory monitoring, streamline marketing copy creation, and deliver multi-modal customer support.
+An end-to-end **Agentic AI** e-commerce platform. A multi-agent system built
+with LangGraph helps customers find products and get support, and keeps the
+store's inventory healthy. It uses Retrieval-Augmented Generation (RAG),
+tool calling and structured outputs validated with Pydantic.
 
 ---
 
 ## ✨ Key Features
 
-* **📦 Inventory & Sales Agent:** Monitors stock levels, analyzes sales patterns, and triggers automated reorder alerts using tool-calling capabilities.
-* **✍️ Generative Marketing Agent:** Generates tailored product descriptions, social media captions, and ad copy aligned with custom brand identity guidelines.
-* **💬 Multi-modal Customer Assistant:** Answers customer queries regarding sizes, specifications, and store policies using hybrid RAG and visual product context.
-* **🛡️ Structured & Reliable Outputs:** Employs strict Pydantic/JSON schemas to ensure seamless integration with database APIs and merchant dashboards.
+* **🧭 Supervisor Agent:** Reads each customer message and routes it to the right agent.
+* **🛍️ Sales Agent:** Recommends products from the catalog using semantic search (RAG over Qdrant).
+* **💬 Support Agent:** Answers order-status, FAQ and returns questions, and opens return requests.
+* **📦 Inventory Agent:** Monitors stock and sales velocity, raises low-stock alerts and drafts purchase orders.
+* **✅ Human-in-the-loop:** Agent-created purchase orders start as `pending_approval`; only an admin can approve or reject them.
+* **🛡️ Guardrails:** Rejects off-topic requests, prompt-injection attempts and access to other customers' orders.
 
 ---
 
 ## 🛠️ Tech Stack
 
-* **Frameworks:** LangGraph / CrewAI, LangChain
-* **LLMs:** OpenAI GPT-4o / Claude 3.5 Sonnet
-* **Vector DB:** Qdrant / Pinecone
-* **Validation:** Pydantic (Structured Outputs)
+* **Agents:** LangGraph, LangChain
+* **LLM:** OpenAI (gpt-4o-mini)
+* **Vector DB:** Qdrant
+* **Database:** PostgreSQL 16, SQLAlchemy 2, Alembic
+* **Backend:** Python 3.11+, FastAPI, Pydantic
 * **Frontend:** React 19 / Vite 8
-* **Backend:** Python 3.11+
+* **Infrastructure:** Docker Compose
 
 ## Sales Agent
 
