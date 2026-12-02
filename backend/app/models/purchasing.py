@@ -16,8 +16,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, created_at_column, updated_at_column
 
-PO_STATUSES = ("draft", "pending_approval", "approved", "ordered", "received", "cancelled")
-OPEN_PO_STATUSES = ("draft", "pending_approval")
+# Lifecycle: pending_approval -> approved -> ordered -> received
+#            pending_approval -> cancelled (admin rejected it)
+PO_STATUSES = ("pending_approval", "approved", "ordered", "received", "cancelled")
+OPEN_PO_STATUSES = ("pending_approval",)
 
 
 class Supplier(Base):
@@ -57,15 +59,15 @@ class SupplierProduct(Base):
 class PurchaseOrder(Base):
     __tablename__ = "purchase_orders"
     __table_args__ = (
-        CheckConstraint("status IN ('draft', 'pending_approval', 'approved', "
-                        "'ordered', 'received', 'cancelled')", name="status"),
+        CheckConstraint("status IN ('pending_approval', 'approved', 'ordered', "
+                        "'received', 'cancelled')", name="status"),
         CheckConstraint("created_by IN ('agent', 'admin')", name="created_by"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
-    status: Mapped[str] = mapped_column(String(30), default="draft",
-                                        server_default="draft", index=True)
+    status: Mapped[str] = mapped_column(String(30), default="pending_approval",
+                                        server_default="pending_approval", index=True)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0, server_default="0")
     created_by: Mapped[str] = mapped_column(String(20), default="agent", server_default="agent")
     notes: Mapped[str | None] = mapped_column(Text)   # the agent's grounded reason

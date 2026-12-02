@@ -13,7 +13,7 @@ PIPELINE POSITION
 TOOL ALLOW-LIST
     ALLOWED_TOOLS is the complete list. There is intentionally NO approve / send /
     edit-approved-PO tool (Blueprint section 10). The agent has write access only
-    to inventory alerts and purchase orders in status "draft".
+    to inventory alerts and purchase orders in status "pending_approval".
 """
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ class InventoryTools:
 
     def create_po_draft(self, product: ProductStockData, analysis: StockAnalysis,
                         reason: str) -> ToolResult:
-        """Write a PO draft if the service rules allow it. Status is always draft."""
+        """Write a PO draft if the service rules allow it. Status is always pending_approval."""
         allowed, why = po_service.check_draft_allowed(product, analysis)
         if not allowed:
             return ToolResult(False, error_code=f"DRAFT_NOT_ALLOWED:{why}")

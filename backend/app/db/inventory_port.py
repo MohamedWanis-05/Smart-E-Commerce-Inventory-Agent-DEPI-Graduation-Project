@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from ..models import (Inventory, InventoryTransaction, Product, PurchaseOrder,
                       PurchaseOrderItem, StockAlert, SupplierProduct)
 from ..models.purchasing import OPEN_PO_STATUSES
+from ..services.purchase_order_service import PO_PENDING_STATUS
 from ..services.inventory_service import VELOCITY_WINDOW_DAYS, ProductStockData
 from .session import get_session_factory, session_scope
 
@@ -112,7 +113,7 @@ class PostgresInventoryPort:
                 SupplierProduct.supplier_id == supplier_id))
             if unit_cost is None:
                 raise ValueError(f"supplier {supplier_id} does not supply product {product_id}")
-            po = PurchaseOrder(supplier_id=supplier_id, status="draft", created_by="agent",
+            po = PurchaseOrder(supplier_id=supplier_id, status=PO_PENDING_STATUS, created_by="agent",
                                notes=reason, total_amount=Decimal(unit_cost) * quantity)
             po.items.append(PurchaseOrderItem(product_id=product_id, quantity=quantity,
                                               unit_cost=unit_cost))

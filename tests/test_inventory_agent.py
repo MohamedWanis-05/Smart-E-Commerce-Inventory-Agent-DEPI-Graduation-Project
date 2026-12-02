@@ -26,6 +26,7 @@ from backend.app.agents.inventory.agent import (
     template_reason,
 )
 from backend.app.agents.inventory.tools import InventoryTools
+from backend.app.services.purchase_order_service import PO_PENDING_STATUS
 from backend.app.services.inventory_service import (
     ProductStockData,
     analyze_product,
@@ -73,7 +74,7 @@ class FakePort:
             "supplier_id": supplier_id,
             "quantity": quantity,
             "reason": reason,
-            "status": "draft",
+            "status": PO_PENDING_STATUS,
         })
         return len(self.drafts)
 
@@ -120,7 +121,7 @@ class TestInventoryAgent(unittest.TestCase):
 
         self.assertEqual(report.alerts_created, 1)
         self.assertEqual(report.drafts_created, 1)
-        self.assertEqual(port.drafts[0]["status"], "draft")
+        self.assertEqual(port.drafts[0]["status"], "pending_approval")
         self.assertGreater(port.drafts[0]["quantity"], 0)
 
     def test_missing_sales_data_is_skipped_with_warning(self):

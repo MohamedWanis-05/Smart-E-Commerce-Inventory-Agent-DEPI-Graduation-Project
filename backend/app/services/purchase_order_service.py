@@ -4,13 +4,14 @@ purchase_order_service.py
 WHAT THIS FILE DOES
     Business rules for purchase-order (PO) DRAFTS created by the Inventory Agent
     (Blueprint 6.5, UC-06). It decides IF a draft may be created and builds it.
-    It can only ever produce status "draft": approving, sending or editing an
-    approved PO is an admin-only API action and does not exist here on purpose.
+    It can only ever produce status "pending_approval": approving, rejecting,
+    sending or editing a PO is an admin-only API action and does not exist here
+    on purpose.
 
 PIPELINE
     StockAnalysis + ProductStockData
         -> check_draft_allowed()   severity high/critical? supplier linked? qty > 0?
-        -> build_draft()           PODraftRequest (status fixed to "draft")
+        -> build_draft()           PODraftRequest (status fixed to "pending_approval")
         -> (agent writes it through InventoryDataPort.create_po_draft)
 """
 from __future__ import annotations
@@ -18,6 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .inventory_service import ProductStockData, Severity, StockAnalysis
+
+# The only status an agent-created PO can have. The admin then approves it
+# (-> approved) or rejects it (-> cancelled) through the API (FR-6).
+PO_PENDING_STATUS = "pending_approval"
 
 # Only these severities trigger a PO draft (UC-06 trigger).
 PO_TRIGGER_SEVERITIES = {Severity.HIGH, Severity.CRITICAL}
@@ -30,7 +35,7 @@ class PODraftRequest:
     supplier_id: int
     quantity: int
     reason: str
-    status: str = "draft"   # fixed: agents can never create anything else
+    status: str = PO_PENDING_STATUS   # fixed: agents can never create anything else
 
 
 def check_draft_allowed(product: ProductStockData,
