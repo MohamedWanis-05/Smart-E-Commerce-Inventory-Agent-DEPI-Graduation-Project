@@ -258,6 +258,60 @@ def _fmt_event(event: dict[str, Any]) -> str:
     return f"{step:<17} {json.dumps(event, default=str, ensure_ascii=False)}"
 
 
+def _fmt_event_lines(event: dict[str, Any]) -> list[str]:
+    """
+    Display each model-selected tool call as a ReAct-style cycle:
+    THINK -> ACT -> OBSERVE.
+
+    The THINK line shows the tool decision, not hidden chain-of-thought.
+    """
+    if event.get("step") != "TOOL_CALL":
+        return [_fmt_event(event)]
+
+    product_id = event.get("product_id")
+    tool_name = event.get("tool", "unknown_tool")
+    args = event.get("arguments") or {}
+
+    # Show the tool and arguments selected by the LLM.
+    args_text = json.dumps(
+        args,
+        ensure_ascii=False,
+        default=str,
+    )
+
+    think = (
+        f"THINK             product={product_id} | "
+        f"LLM selected {tool_name} with args={args_text}"
+    )
+
+    # The tool call represents the action performed by the agent.
+    act = (
+        f"ACT               product={product_id} | "
+        f"Execute {tool_name}"
+    )
+
+    # The result is the observation returned to the next LLM turn.
+    if event.get("ok"):
+        observation = event.get("result") or {}
+        result_text = json.dumps(
+            observation,
+            ensure_ascii=False,
+            default=str,
+        )
+
+        observe = (
+            f"OBSERVE           product={product_id} | "
+            f"Result={result_text}"
+        )
+    else:
+        observe = (
+            f"OBSERVE           product={product_id} | "
+            f"Error={event.get('error_code')}"
+        )
+
+    return [think, act, observe]
+
+
 def _tools_used(report) -> str:
     """Only list tools selected by the model, not port/backend methods."""
     names = [
@@ -358,7 +412,8 @@ def print_report(scenario: Scenario, report, port: DemoPort,
     print("=" * 78)
 
     for event in report.trace:
-        print(f"  {_fmt_event(event)}")
+        for line in _fmt_event_lines(event):
+            print(f"    {line}")
 
     print("\n  RESULT")
     print(f"    status   : {report.status}")
@@ -511,4 +566,4 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-# python scripts/demo_agent_llm.py --list
+# python scripts/demo_inventory_agent.py

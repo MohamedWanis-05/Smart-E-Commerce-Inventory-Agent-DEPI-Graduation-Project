@@ -179,8 +179,24 @@ def build_inventory_tools(ctx: RunContext) -> list[Any]:
 
     @tool
     def get_sales_trend(product_id: int, window_days: int = 30) -> dict[str, Any]:
-        """Return the recent sales trend for one product: daily averages,
-        percentage change and direction (up / down / flat)."""
+        """Analyze recent sales behavior for one product.
+
+        Use this tool when recent demand changes may affect
+        the inventory risk assessment or replenishment decision.
+
+        It compares sales in the earlier and later parts of
+        the selected window and returns daily averages,
+        percentage change, and demand direction (up / down / flat).
+
+        This tool is especially useful when:
+        - Recent sales may be increasing or decreasing.
+        - The overall average sales rate may hide a recent change.
+        - Demand changes may affect stock coverage during
+          the supplier lead time.
+
+        Use the result together with analyze_stock.
+        This tool provides trend evidence; it does not calculate
+        inventory severity or authorize a purchase order."""
         try:
             product = ctx.get_product(product_id)
             if product is None:
