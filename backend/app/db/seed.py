@@ -9,12 +9,15 @@ supplier and 45 days of sales history, so the Inventory Agent has real data.
 
 Product IDs equal the catalog's `catalogId`, which the Qdrant seed also uses,
 so Sales Agent results and database rows refer to the same products.
-Users are not seeded here; the auth module will add a demo admin.
+Two demo accounts are created (passwords can be overridden in .env):
+    admin@souq.local     SEED_ADMIN_PASSWORD     (default admin12345)
+    customer@souq.local  SEED_CUSTOMER_PASSWORD  (default customer12345)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 from datetime import datetime, time, timedelta, timezone
@@ -24,8 +27,9 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from ..core.config import ROOT_DIR
+from ..core.security import hash_password
 from ..models import (Base, Category, Inventory, InventoryTransaction, Product, Supplier,
-                      SupplierProduct)
+                      SupplierProduct, User)
 from .session import session_scope
 
 HISTORY_DAYS = 45
@@ -98,7 +102,14 @@ def seed(db: Session, today: datetime | None = None) -> dict[str, int]:
     # Explicit IDs were inserted, so move the sequence past them.
     db.execute(text("SELECT setval(pg_get_serial_sequence('products', 'id'), "
                     "(SELECT MAX(id) FROM products))"))
-    return {"categories": len(categories), "products": len(catalog), "suppliers": 1,
+    db.add_all([
+        User(email="admin@souq.local", full_name="Store Admin", role="admin",
+             password_hash=hash_password(os.getenv("SEED_ADMIN_PASSWORD", "admin12345"))),
+        User(email="customer@souq.local", full_name="Demo Customer", role="customer",
+             password_hash=hash_password(os.getenv("SEED_CUSTOMER_PASSWORD", "customer12345"))),
+    ])
+    db.flush()
+    return {"users": 2, "categories": len(categories), "products": len(catalog), "suppliers": 1,
             "sale_transactions": transactions}
 
 
