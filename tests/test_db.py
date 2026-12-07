@@ -63,15 +63,15 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual((low.lead_time_days, low.pack_size), (7, 5))
 
     def test_agent_cycle_writes_alerts_and_drafts_once(self):
+        """Rules path (no LLM) against the real database, run twice."""
         from sqlalchemy import func, select
-        from backend.app.agents.inventory.agent import InventoryAgent
-        from backend.app.agents.inventory.tools import InventoryTools
+        from backend.app.agents.inventory.agent import InventoryRunner
         from backend.app.models import PurchaseOrder, StockAlert
 
-        agent = InventoryAgent(InventoryTools(self.port(),
-                                              today_fn=lambda: self.TODAY.date()), None)
-        first = agent.run_cycle()
-        second = agent.run_cycle()
+        runner = InventoryRunner(self.port(), None, today_fn=lambda: self.TODAY.date())
+        first = runner.run()
+        second = runner.run()
+        self.assertEqual(first.status, "completed")
         self.assertGreaterEqual(first.alerts_created, 2)
         self.assertGreaterEqual(first.drafts_created, 2)
         self.assertEqual((second.alerts_created, second.drafts_created), (0, 0))

@@ -665,6 +665,41 @@ class InventoryRunner:
 
     # -- async entry point (FastAPI) --------------------------------------
     # This is the main asynchronous entry point for running the full review.
+    async def _review_product_rules(
+        self,
+        tools_by_name: dict[str, Any],
+        product: Any,
+        report: ReviewReport,
+    ) -> tuple[str, str, str | None, list[str]]:
+        """Deterministic review used when no LLM is configured.
+
+        Runs the same tools the LLM would use, in a fixed order:
+        analyze_stock -> create_alert -> create_po_draft. The tools keep every
+        business rule (severity, duplicates, supplier checks), so the result
+        matches what the agent is allowed to do; only the reasoning is fixed.
+        """
+        product_id = product.product_id
+        analysis = await asyncio.to_thread(
+            tools_by_name["analyze_stock"].invoke, {"product_id": product_id})
+        _trace(report, "RULES_ANALYZE", product_id=product_id,
+               observation=_brief(analysis))
+        if not analysis.get("ok"):
+            return ("", "failed", analysis.get("error_code"),
+                    [analysis.get("error_code") or "ANALYSIS_FAILED"])
+
+        severity = analysis["analysis"].get("severity")
+        if severity is None:
+            return ("Stock is healthy; no action needed.", "completed", None, [])
+
+        steps = []
+        for name in ("create_alert", "create_po_draft"):
+            result = await asyncio.to_thread(
+                tools_by_name[name].invoke, {"product_id": product_id})
+            _trace(report, "RULES_" + name.upper(), product_id=product_id,
+                   observation=_brief(result))
+            steps.append(f"{name}: {'ok' if result.get('ok') else result.get('error_code')}")
+        return (f"Severity {severity}. " + "; ".join(steps) + ".", "completed", None, [])
+
     async def arun(self) -> ReviewReport:
 
         # Get the currently running event loop.
@@ -793,7 +828,8 @@ class InventoryRunner:
         # This enables the model to return tool-call requests for these tools.
         # Binding tools does not execute them; it makes them available
         # for the model to choose from during its reasoning/tool-selection loop.
-        model = self._model.bind_tools(tools)
+        # No model (no API key): fall back to the deterministic rules path.
+        model = self._model.bind_tools(tools) if self._model is not None else None
 
         # Keep the original model without tool binding.
         # This model is used for the final call that summarizes observations
@@ -866,6 +902,10 @@ class InventoryRunner:
                     self._review_product(
                         model,
                         final_model,
+                        tools_by_name,
+                        product,
+                        report,
+                    ) if model is not None else self._review_product_rules(
                         tools_by_name,
                         product,
                         report,

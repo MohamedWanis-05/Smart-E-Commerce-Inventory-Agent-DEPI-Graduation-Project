@@ -75,7 +75,16 @@ def create_inventory_runner(port: InventoryDataPort | None = None,
     if port is None:
         port = create_inventory_port()
 
-    model = create_chat_model()
-    log.info("inventory runner ready (model=%s)", os.getenv(
-        "INVENTORY_MODEL", DEFAULT_MODEL))
+    model = None
+    if _first_env(_API_KEY_ENVS) is None:
+        log.warning("no OpenAI API key set; inventory review uses the "
+                    "deterministic rules path")
+    else:
+        try:
+            model = create_chat_model()
+            log.info("inventory runner ready (model=%s)", os.getenv(
+                "INVENTORY_MODEL", DEFAULT_MODEL))
+        except Exception as exc:
+            log.warning("inventory LLM unavailable (%s); using the "
+                        "deterministic rules path", exc.__class__.__name__)
     return InventoryRunner(port, model, today_fn=today_fn)
