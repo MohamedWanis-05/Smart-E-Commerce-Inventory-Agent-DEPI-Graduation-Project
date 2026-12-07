@@ -49,12 +49,12 @@ class TestDatabase(unittest.TestCase):
         return PostgresInventoryPort(self.factory, today_fn=lambda: self.TODAY.date())
 
     def test_seed_matches_catalog(self):
-        self.assertEqual(self.counts["products"], 6)
+        self.assertEqual(self.counts["products"], 30)
         self.assertEqual(self.counts["categories"], 4)
 
     def test_snapshot_reads_stock_sales_and_supplier(self):
         snapshot = {p.product_id: p for p in self.port().get_inventory_snapshot()}
-        self.assertEqual(len(snapshot), 6)
+        self.assertEqual(len(snapshot), 30)
         low = snapshot[2]
         self.assertEqual(low.quantity_on_hand, 9)
         self.assertEqual(len(low.daily_sales), 30)          # full 30-day window

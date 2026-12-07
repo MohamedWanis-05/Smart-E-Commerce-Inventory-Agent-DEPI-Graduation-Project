@@ -164,6 +164,31 @@ Business rules worth knowing:
   inside the API process. Set `INVENTORY_ENABLED=false` to turn it off.
 * Set `JWT_SECRET` in `.env` to a long random value outside local development.
 
+## Store knowledge base (RAG)
+
+The Support Agent answers policy questions from the markdown files in
+`backend/app/knowledge/policies/` (shipping, returns, orders and payment,
+warranty and account). Each `## ` section is one searchable chunk; the
+`<!-- keywords: ... -->` line under it adds search terms, including Egyptian
+Arabic phrasings. Edit these files to change what the assistant says.
+
+Two search backends share one interface:
+
+* **Qdrant (semantic)**, used when `OPENAI_API_KEY` is set and the collection
+  exists. Index it after `docker compose up -d`, and again after editing the
+  policies:
+
+  ```powershell
+  .\.venv\Scripts\python.exe -m backend.app.rag.seed_knowledge
+  ```
+
+* **Local keyword search**, used with no API key, when Qdrant is unreachable,
+  or with `KNOWLEDGE_MODE=local`. No setup needed.
+
+The demo catalog in `src/catalog.json` has 30 products across Audio, Tech,
+Outdoors and Home. The database seed, the Qdrant product index and the
+storefront all read it, so product IDs match everywhere.
+
 ## React frontend
 
 The frontend is a responsive implementation of the supplied Orbita design,

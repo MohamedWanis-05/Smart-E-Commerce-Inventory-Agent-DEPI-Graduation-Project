@@ -18,7 +18,7 @@ ORDER STATUS FLOW
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -46,6 +46,8 @@ RETURN_TRANSITIONS = {
     "completed": set(),
 }
 OPEN_RETURN_STATUSES = ("requested", "approved")
+# Matches the store policy (knowledge/policies/returns.md) and the storefront.
+RETURN_WINDOW_DAYS = 30
 
 
 # =============================================================================
@@ -246,6 +248,11 @@ def create_return(db: Session, user: User, order_id: int, reason: str | None) ->
     order = get_order(db, order_id, user)
     if order.status != "delivered":
         raise Conflict("Only delivered orders can be returned")
+    # A delivered order is not changed again until a return completes, so
+    # updated_at is the delivery time.
+    if order.updated_at < datetime.now(timezone.utc) - timedelta(days=RETURN_WINDOW_DAYS):
+        raise Conflict(f"The {RETURN_WINDOW_DAYS}-day return window for order "
+                       f"{order.id} has passed")
     open_request = db.scalar(select(ReturnRequest.id).where(
         ReturnRequest.order_id == order.id, ReturnRequest.status.in_(OPEN_RETURN_STATUSES)))
     if open_request is not None:

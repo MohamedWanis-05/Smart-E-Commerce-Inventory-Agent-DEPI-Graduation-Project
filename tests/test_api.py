@@ -100,8 +100,10 @@ class AuthTests(ApiTestCase):
 class ProductTests(ApiTestCase):
     def test_list_filter_search_and_paginate(self):
         page = self.client.get("/api/v1/products").json()
-        self.assertEqual(page["total"], 6)
-        self.assertEqual(self.client.get("/api/v1/products?q=speaker").json()["total"], 1)
+        self.assertEqual(page["total"], 30)
+        names = [p["name"] for p in self.client.get("/api/v1/products?q=speaker").json()["items"]]
+        self.assertIn("Pebble Mini Speaker", names)
+        self.assertNotIn("Cloud Ceramic Mug", names)
         cats = self.client.get("/api/v1/categories").json()
         slug = cats[0]["slug"]
         filtered = self.client.get(f"/api/v1/products?category={slug}").json()
@@ -123,7 +125,7 @@ class ProductTests(ApiTestCase):
         r = self.client.post("/api/v1/products", json=body, headers=self.admin())
         self.assertEqual(r.status_code, 201, r.text)
         pid = r.json()["id"]
-        self.assertEqual((pid, r.json()["stock_available"]), (7, 15))
+        self.assertEqual((pid, r.json()["stock_available"]), (31, 15))
         self.assertEqual(self.client.post("/api/v1/products", json=body,
                                           headers=self.admin()).status_code, 409)
 
@@ -250,6 +252,22 @@ class CartOrderTests(ApiTestCase):
                                          headers=h).json()["status"], "returned")
         self.assertEqual(self.client.get("/api/v1/returns", headers=h).json()[0]["status"],
                          "completed")
+
+    def test_return_window_is_30_days_after_delivery(self):
+        from datetime import timedelta
+        from sqlalchemy import update
+        from backend.app.db.session import session_scope
+        from backend.app.models import Order
+
+        h = self.login()
+        self.add(h, 1)
+        order_id = self.client.post("/api/v1/orders", headers=h).json()["id"]
+        with session_scope() as db:
+            db.execute(update(Order).where(Order.id == order_id).values(
+                status="delivered", updated_at=self.TODAY - timedelta(days=31)))
+        r = self.client.post("/api/v1/returns", headers=h, json={"order_id": order_id})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("30-day", r.json()["detail"])
 
     def test_invalid_status_jump_is_409(self):
         h = self.login()
