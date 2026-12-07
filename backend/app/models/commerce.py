@@ -3,11 +3,15 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, created_at_column, updated_at_column
+
+if TYPE_CHECKING:
+    from .catalog import Product
 
 ORDER_STATUSES = ("pending", "confirmed", "processing", "shipped",
                   "delivered", "cancelled", "returned")
@@ -38,6 +42,7 @@ class CartItem(Base):
     quantity: Mapped[int] = mapped_column(Integer)
 
     cart: Mapped[Cart] = relationship(back_populates="items")
+    product: Mapped["Product"] = relationship()
 
 
 class Order(Base):

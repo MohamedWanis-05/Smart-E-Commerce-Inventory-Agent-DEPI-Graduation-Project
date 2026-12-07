@@ -132,5 +132,132 @@ class ProductTests(ApiTestCase):
         self.assertEqual(self.client.get(f"/api/v1/products/{pid}").status_code, 404)
 
 
+class CartOrderTests(ApiTestCase):
+    def add(self, headers, product_id, quantity=1):
+        return self.client.post("/api/v1/cart/items", headers=headers,
+                                json={"product_id": product_id, "quantity": quantity})
+
+    def test_cart_add_merge_update_remove(self):
+        h = self.login()
+        self.add(h, 1, 2)
+        cart = self.add(h, 1, 1).json()
+        self.assertEqual((len(cart["items"]), cart["items"][0]["quantity"]), (1, 3))
+        item_id = cart["items"][0]["id"]
+        cart = self.client.patch(f"/api/v1/cart/items/{item_id}", headers=h,
+                                 json={"quantity": 1}).json()
+        self.assertEqual(cart["item_count"], 1)
+        cart = self.client.delete(f"/api/v1/cart/items/{item_id}", headers=h).json()
+        self.assertEqual(cart["items"], [])
+
+    def test_cart_rejects_more_than_stock_and_unknown_product(self):
+        h = self.login()
+        self.assertEqual(self.add(h, 2, 10).status_code, 409)   # only 9 left
+        self.assertEqual(self.add(h, 999).status_code, 404)
+
+    def test_other_users_cart_item_is_404(self):
+        item_id = self.add(self.login(), 1).json()["items"][0]["id"]
+        r = self.client.delete(f"/api/v1/cart/items/{item_id}", headers=self.register())
+        self.assertEqual(r.status_code, 404)
+
+    def test_place_order_deducts_stock_logs_sale_and_empties_cart(self):
+        from sqlalchemy import select
+        from backend.app.db.session import session_scope
+        from backend.app.models import InventoryTransaction
+
+        h = self.login()
+        self.add(h, 2, 3)
+        self.add(h, 4, 1)
+        r = self.client.post("/api/v1/orders", headers=h, json={"shipping_address": "Cairo"})
+        self.assertEqual(r.status_code, 201, r.text)
+        order = r.json()
+        self.assertEqual((order["status"], len(order["items"])), ("pending", 2))
+        self.assertEqual(self.stock(2), 6)
+        self.assertEqual(self.client.get("/api/v1/cart", headers=h).json()["items"], [])
+        with session_scope() as db:
+            rows = db.scalars(select(InventoryTransaction).where(
+                InventoryTransaction.reference_type == "order",
+                InventoryTransaction.reference_id == order["id"])).all()
+            self.assertEqual(sorted((t.product_id, t.change_amount, t.reason) for t in rows),
+                             [(2, -3, "sale"), (4, -1, "sale")])
+
+    def test_empty_cart_and_out_of_stock_at_checkout(self):
+        h = self.login()
+        self.assertEqual(self.client.post("/api/v1/orders", headers=h).status_code, 400)
+        self.add(h, 3, 6)                                   # all 6 left
+        other = self.register()
+        self.add(other, 3, 1)
+        self.assertEqual(self.client.post("/api/v1/orders", headers=h).status_code, 201)
+        r = self.client.post("/api/v1/orders", headers=other)
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(self.stock(3), 0)
+
+    def test_concurrent_checkouts_cannot_oversell(self):
+        from concurrent.futures import ThreadPoolExecutor
+        buyers = [self.register(f"buyer{i}@example.com") for i in range(4)]
+        for h in buyers:
+            self.add(h, 3, 2)                                # 4 x 2 units, only 6 in stock
+        with ThreadPoolExecutor(4) as pool:
+            codes = list(pool.map(lambda h: self.client.post("/api/v1/orders",
+                                                             headers=h).status_code, buyers))
+        self.assertEqual(sorted(codes), [201, 201, 201, 409])
+        self.assertEqual(self.stock(3), 0)
+
+    def test_orders_are_private_and_cancel_restores_stock(self):
+        h = self.login()
+        self.add(h, 1, 2)
+        order_id = self.client.post("/api/v1/orders", headers=h).json()["id"]
+        self.assertEqual(len(self.client.get("/api/v1/orders", headers=h).json()), 1)
+        other = self.register()
+        self.assertEqual(self.client.get(f"/api/v1/orders/{order_id}",
+                                         headers=other).status_code, 404)
+        self.assertEqual(self.client.get("/api/v1/orders", headers=other).json(), [])
+
+        before = self.stock(1)
+        r = self.client.post(f"/api/v1/orders/{order_id}/cancel", headers=h)
+        self.assertEqual(r.json()["status"], "cancelled")
+        self.assertEqual(self.stock(1), before + 2)
+        self.assertEqual(self.client.post(f"/api/v1/orders/{order_id}/cancel",
+                                          headers=h).status_code, 409)
+
+    def test_admin_order_flow_and_return(self):
+        h, admin = self.login(), self.admin()
+        self.add(h, 1, 2)
+        order_id = self.client.post("/api/v1/orders", headers=h).json()["id"]
+        self.assertEqual(self.client.post("/api/v1/returns", headers=h,
+                                          json={"order_id": order_id}).status_code, 409)
+        self.assertEqual(self.client.get("/api/v1/admin/orders", headers=h).status_code, 403)
+        for status in ("confirmed", "processing", "shipped", "delivered"):
+            r = self.client.patch(f"/api/v1/admin/orders/{order_id}/status", headers=admin,
+                                  json={"status": status})
+            self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.client.post(f"/api/v1/orders/{order_id}/cancel",
+                                          headers=h).status_code, 409)
+
+        stock_before = self.stock(1)
+        r = self.client.post("/api/v1/returns", headers=h,
+                             json={"order_id": order_id, "reason": "Wrong size"})
+        self.assertEqual(r.status_code, 201)
+        return_id = r.json()["id"]
+        self.assertEqual(self.client.post("/api/v1/returns", headers=h,
+                                          json={"order_id": order_id}).status_code, 409)
+        for status in ("approved", "completed"):
+            r = self.client.patch(f"/api/v1/admin/returns/{return_id}", headers=admin,
+                                  json={"status": status})
+            self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.stock(1), stock_before + 2)
+        self.assertEqual(self.client.get(f"/api/v1/orders/{order_id}",
+                                         headers=h).json()["status"], "returned")
+        self.assertEqual(self.client.get("/api/v1/returns", headers=h).json()[0]["status"],
+                         "completed")
+
+    def test_invalid_status_jump_is_409(self):
+        h = self.login()
+        self.add(h, 1)
+        order_id = self.client.post("/api/v1/orders", headers=h).json()["id"]
+        r = self.client.patch(f"/api/v1/admin/orders/{order_id}/status", headers=self.admin(),
+                              json={"status": "delivered"})
+        self.assertEqual(r.status_code, 409)
+
+
 if __name__ == "__main__":
     unittest.main()

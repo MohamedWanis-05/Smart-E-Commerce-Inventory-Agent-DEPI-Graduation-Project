@@ -17,7 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .api import auth, products
+from .api import auth, cart, orders, products
 from .core.config import get_settings
 from .sales_api import router as sales_router
 from .services.errors import DomainError
@@ -47,7 +47,7 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok"}
 
-    for module in (auth, products):
+    for module in (auth, products, cart, orders):
         app.include_router(module.router, prefix=API_PREFIX)
     app.include_router(sales_router)
     return app
