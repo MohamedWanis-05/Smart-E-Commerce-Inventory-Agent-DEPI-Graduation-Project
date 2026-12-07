@@ -14,7 +14,8 @@ TEST_URL = os.getenv("TEST_DATABASE_URL")
 
 @unittest.skipUnless(TEST_URL, "TEST_DATABASE_URL not set")
 class ApiTestCase(unittest.TestCase):
-    TODAY = datetime(2026, 11, 27, 18, tzinfo=timezone.utc)
+    # The Inventory Agent reads sales up to today, so seed relative to now.
+    TODAY = datetime.now(timezone.utc)
 
     @classmethod
     def setUpClass(cls):
@@ -257,6 +258,98 @@ class CartOrderTests(ApiTestCase):
         r = self.client.patch(f"/api/v1/admin/orders/{order_id}/status", headers=self.admin(),
                               json={"status": "delivered"})
         self.assertEqual(r.status_code, 409)
+
+
+class AdminInventoryTests(ApiTestCase):
+    def review(self):
+        r = self.client.post("/api/v1/inventory/review?wait=true", headers=self.admin())
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["last_report"]
+
+    def test_admin_only(self):
+        h = self.login()
+        for path in ("/api/v1/inventory", "/api/v1/purchase-orders", "/api/v1/inventory/alerts"):
+            self.assertEqual(self.client.get(path, headers=h).status_code, 403, path)
+        self.assertEqual(self.client.get("/api/v1/inventory").status_code, 401)
+
+    def test_stock_overview_and_adjustment(self):
+        admin = self.admin()
+        rows = {r["product_id"]: r for r in self.client.get("/api/v1/inventory",
+                                                            headers=admin).json()}
+        self.assertTrue(rows[2]["is_low"])
+        self.assertFalse(rows[1]["is_low"])
+        r = self.client.post("/api/v1/inventory/2/adjust", headers=admin,
+                             json={"change": 5, "notes": "stock count"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.stock(2), 14)
+        r = self.client.post("/api/v1/inventory/2/adjust", headers=admin, json={"change": -100})
+        self.assertEqual(r.status_code, 409)
+
+    def test_agent_review_then_approve_order_receive(self):
+        """FR-4 + FR-6 end to end: agent drafts, admin approves, stock arrives."""
+        admin = self.admin()
+        report = self.review()          # no API key in tests -> rules path
+        self.assertEqual(report["status"], "completed")
+        self.assertGreaterEqual(report["drafts_created"], 2)
+        self.assertEqual(self.review()["drafts_created"], 0)      # no duplicates
+
+        status = self.client.get("/api/v1/inventory/review", headers=admin).json()
+        self.assertFalse(status["running"])
+        self.assertEqual(status["last_report"]["drafts_created"], 0)
+
+        alerts = self.client.get("/api/v1/inventory/alerts", headers=admin).json()
+        self.assertGreaterEqual(len(alerts), 2)
+        pending = self.client.get("/api/v1/purchase-orders?status=pending_approval",
+                                  headers=admin).json()
+        self.assertGreaterEqual(len(pending), 2)
+        po = next(p for p in pending if p["items"][0]["product_id"] == 2)
+        self.assertEqual(po["created_by"], "agent")
+        self.assertTrue(po["notes"])
+
+        self.assertEqual(self.client.post(f"/api/v1/purchase-orders/{po['id']}/receive",
+                                          headers=admin).status_code, 409)  # not approved
+        r = self.client.post(f"/api/v1/purchase-orders/{po['id']}/approve", headers=admin)
+        self.assertEqual((r.status_code, r.json()["status"]), (200, "approved"))
+        self.assertIsNotNone(r.json()["approved_at"])
+        self.assertEqual(self.client.post(f"/api/v1/purchase-orders/{po['id']}/approve",
+                                          headers=admin).status_code, 409)
+        self.client.post(f"/api/v1/purchase-orders/{po['id']}/mark-ordered", headers=admin)
+
+        before = self.stock(2)
+        r = self.client.post(f"/api/v1/purchase-orders/{po['id']}/receive", headers=admin)
+        self.assertEqual(r.json()["status"], "received")
+        self.assertEqual(self.stock(2), before + po["items"][0]["quantity"])
+        open_for_2 = [a for a in self.client.get("/api/v1/inventory/alerts",
+                                                 headers=admin).json() if a["product_id"] == 2]
+        self.assertEqual(open_for_2, [])
+
+    def test_reject_and_resolve_alert(self):
+        admin = self.admin()
+        self.review()
+        po = self.client.get("/api/v1/purchase-orders", headers=admin).json()[0]
+        r = self.client.post(f"/api/v1/purchase-orders/{po['id']}/reject", headers=admin,
+                             json={"reason": "Supplier price too high"})
+        self.assertEqual(r.json()["status"], "cancelled")
+        self.assertIn("Supplier price too high", r.json()["notes"])
+
+        alert = self.client.get("/api/v1/inventory/alerts", headers=admin).json()[0]
+        r = self.client.post(f"/api/v1/inventory/alerts/{alert['id']}/resolve", headers=admin)
+        self.assertEqual(r.status_code, 204)
+        self.assertEqual(self.client.post(f"/api/v1/inventory/alerts/{alert['id']}/resolve",
+                                          headers=admin).status_code, 409)
+
+    def test_background_review_returns_202(self):
+        import time
+        admin = self.admin()
+        r = self.client.post("/api/v1/inventory/review", headers=admin)
+        self.assertEqual(r.status_code, 202)
+        for _ in range(50):
+            status = self.client.get("/api/v1/inventory/review", headers=admin).json()
+            if not status["running"]:
+                break
+            time.sleep(0.1)
+        self.assertFalse(status["running"])
+        self.assertEqual(status["last_report"]["status"], "completed")
 
 
 if __name__ == "__main__":
