@@ -145,6 +145,7 @@ All routes are under `/api/v1` (Blueprint section 7):
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH /cart/items/{id}`, `DELETE /cart/items/{id}` |
 | Orders | `POST /orders` (from the cart), `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel` |
 | Returns | `POST /returns`, `GET /returns` |
+| Support chat | `POST /support/chat` (signed in; order status, returns, store policies) |
 | Admin: catalog | `POST /products`, `PATCH /products/{id}` |
 | Admin: orders | `GET /admin/orders`, `PATCH /admin/orders/{id}/status`, `GET /admin/returns`, `PATCH /admin/returns/{id}` |
 | Admin: inventory | `GET /inventory`, `POST /inventory/{product_id}/adjust`, `GET /inventory/alerts`, `POST /inventory/alerts/{id}/resolve` |
@@ -163,6 +164,27 @@ Business rules worth knowing:
 * The Inventory Agent also runs every `INVENTORY_INTERVAL_MINUTES` (default 60)
   inside the API process. Set `INVENTORY_ENABLED=false` to turn it off.
 * Set `JWT_SECRET` in `.env` to a long random value outside local development.
+
+## Support Agent
+
+`POST /api/v1/support/chat` answers a signed-in customer's questions about
+their orders, returns and the store policies (FR-3). Body:
+`{"message": "Where is order 12?", "history": []}`. The reply includes the
+orders and return requests it looked at and the policy sections it used:
+
+```json
+{"agent": "support", "reply": "...", "orders": [...], "returns": [...], "sources": [...]}
+```
+
+* **Tools:** `list_my_orders`, `get_order_status`, `search_policies`,
+  `create_return_request`, `list_my_returns`. All are bound to the signed-in
+  customer, so another customer's order is simply "not found".
+* **Returns** go through the same rules as `POST /returns`: delivered orders,
+  within 30 days, one open request per order.
+* **With `OPENAI_API_KEY`** a LangGraph tool-calling loop picks the tools
+  (`SUPPORT_MODEL`, default gpt-4o-mini; at most 5 tool rounds).
+* **Without a key** (or `SUPPORT_MODE=local`) keyword rules answer in English
+  or Egyptian Arabic, for example "فين الاوردر رقم 12" or "عايز ارجع طلب 12".
 
 ## Store knowledge base (RAG)
 

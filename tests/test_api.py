@@ -278,6 +278,62 @@ class CartOrderTests(ApiTestCase):
         self.assertEqual(r.status_code, 409)
 
 
+class SupportApiTests(ApiTestCase):
+    """Support Agent in local mode (no API key in tests) on the real database."""
+
+    def ask(self, headers, message):
+        r = self.client.post("/api/v1/support/chat", headers=headers, json={"message": message})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def order(self, headers, product_id=1):
+        self.client.post("/api/v1/cart/items", headers=headers,
+                         json={"product_id": product_id, "quantity": 1})
+        return self.client.post("/api/v1/orders", headers=headers).json()["id"]
+
+    def deliver(self, order_id):
+        admin = self.admin()
+        for status in ("confirmed", "processing", "shipped", "delivered"):
+            self.client.patch(f"/api/v1/admin/orders/{order_id}/status", headers=admin,
+                              json={"status": status})
+
+    def test_requires_login(self):
+        r = self.client.post("/api/v1/support/chat", json={"message": "hi"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_order_status_only_for_own_orders(self):
+        h = self.login()
+        order_id = self.order(h)
+        out = self.ask(h, f"Where is order {order_id}?")
+        self.assertEqual(out["agent"], "support")
+        self.assertEqual(out["orders"][0]["id"], order_id)
+        self.assertEqual(out["orders"][0]["status"], "pending")
+
+        stranger = self.register("stranger@example.com")
+        out = self.ask(stranger, f"Where is order {order_id}?")
+        self.assertEqual(out["orders"], [])
+        self.assertIn(f"No order #{order_id}", out["reply"])
+
+    def test_return_through_chat_creates_real_request(self):
+        h = self.login()
+        order_id = self.order(h)
+        out = self.ask(h, f"I want to return order {order_id}")
+        self.assertIn("Only delivered orders", out["reply"])
+
+        self.deliver(order_id)
+        out = self.ask(h, f"عايز ارجع الطلب رقم {order_id} المقاس مش مظبوط")
+        self.assertEqual(out["returns"][0]["order_id"], order_id)
+        mine = self.client.get("/api/v1/returns", headers=h).json()
+        self.assertEqual([(r["order_id"], r["status"]) for r in mine], [(order_id, "requested")])
+        out = self.ask(h, f"return order {order_id}")
+        self.assertIn("already has an open return", out["reply"])
+
+    def test_policy_question(self):
+        out = self.ask(self.login(), "How long does delivery take?")
+        self.assertIn("business days", out["reply"])
+        self.assertEqual(out["sources"][0]["title"], "Delivery time")
+
+
 class AdminInventoryTests(ApiTestCase):
     def review(self):
         r = self.client.post("/api/v1/inventory/review?wait=true", headers=self.admin())
