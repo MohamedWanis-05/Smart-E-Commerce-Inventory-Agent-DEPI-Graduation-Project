@@ -1,7 +1,9 @@
 """Sales subgraph and Qdrant product-search adapter."""
 
 import json
+import logging
 import os
+from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -12,6 +14,21 @@ from qdrant_client import QdrantClient, models
 
 from ..core import llm
 from ..core.llm import structured
+
+log = logging.getLogger("sales_agent")
+
+
+def _catalog_categories() -> dict[str, str]:
+    """Lower-case name -> exact category name, from the demo catalog file."""
+    path = Path(__file__).resolve().parents[3] / "src" / "catalog.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {row["category"].lower(): row["category"] for row in rows if row.get("category")}
+
+
+CATEGORIES = _catalog_categories()
 
 
 class Intent(BaseModel):
@@ -85,12 +102,19 @@ class QdrantCatalog:
         self.collection = collection
 
     def search(self, query: str, intent: Intent) -> list[Product]:
+        category = intent.category
+        if category is not None and CATEGORIES:
+            # The model sometimes answers "Headphones" or "سماعات": only exact
+            # catalog categories filter, anything else just searches everywhere.
+            category = CATEGORIES.get(category.strip().lower())
+            if category is None:
+                log.info("ignoring unknown category %r", intent.category)
         filters = [
             models.FieldCondition(key=key, match=models.MatchValue(value=value))
             for key, value in {
                 "is_active": True,
                 "in_stock": True,
-                "category": intent.category,
+                "category": category,
                 "currency": intent.currency,
             }.items()
             if value is not None
@@ -116,10 +140,12 @@ carry relevant preferences forward. For product discovery or comparisons use
 search and describe the product, required features and intended use in query.
 Separate hard requirements from preferences. Extract explicit price bounds,
 currency code and exact catalog category when supplied. Use null for missing
-filters. Ask for clarification if the target or budget currency is ambiguous.
-Use out_of_scope for orders, returns, stock administration and unrelated topics.
-Write clarification and handoff replies in the customer's language and dialect.
-"""
+filters. Catalog categories: {categories}. Headphones, earbuds and speakers are
+Audio; use null when unsure. Ask for clarification if the target or budget
+currency is ambiguous. Use out_of_scope for orders, returns, stock administration
+and unrelated topics. Write clarification and handoff replies in the customer's
+language and dialect.
+""".replace("{categories}", ", ".join(sorted(set(CATEGORIES.values()))) or "none listed")
 
 RECOMMEND = """
 Rank up to three candidates based on customer requirements and preferences.
@@ -144,9 +170,13 @@ def build_sales_agent(model, catalog):
     no_match = structured(model, Reply)
 
     def extract(state: State):
-        return {"intent": extractor.invoke(messages(
+        intent = extractor.invoke(messages(
             EXTRACT, message=state["message"], history=state.get("history", [])[-8:]
-        ))}
+        ))
+        log.info("intent: action=%s category=%s currency=%s price=%s-%s query=%r",
+                 intent.action, intent.category, intent.currency, intent.min_price,
+                 intent.max_price, intent.query)
+        return {"intent": intent}
 
     def search(state: State):
         intent = state["intent"]
@@ -163,7 +193,9 @@ def build_sales_agent(model, catalog):
         ).invoke(messages("Call search_products once with the supplied query.", query=intent.query))
         if len(response.tool_calls) != 1 or response.tool_calls[0]["name"] != search_tool.name:
             raise RuntimeError("Expected one search_products function call")
-        return {"candidates": search_tool.invoke(response.tool_calls[0]["args"])}
+        candidates = search_tool.invoke(response.tool_calls[0]["args"])
+        log.info("search found %d candidate(s)", len(candidates))
+        return {"candidates": candidates}
 
     def respond(state: State):
         intent = state["intent"]
@@ -179,6 +211,7 @@ def build_sales_agent(model, catalog):
             for pick in recommendation.picks:
                 if pick.id in candidates and pick.id not in products:
                     products[pick.id] = {**candidates[pick.id].model_dump(), "reason": pick.reason}
+            log.info("recommended %d of %d candidate(s)", len(products), len(candidates))
         if products:
             reply = "\n".join(f"- {item['name']}: {item['reason']}" for item in products.values())
         elif intent.action == "search":

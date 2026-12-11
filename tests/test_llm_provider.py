@@ -65,20 +65,31 @@ class ProviderTests(unittest.TestCase):
             self.assertNotIn("g-secret-value", text)
 
 
+class BrokenEnvTests(unittest.TestCase):
+    def test_joined_env_lines_are_refused_without_printing_the_key(self):
+        with env(LLM_PROVIDER="groq", GROQ_API_KEY="gq",
+                 LLM_MODEL="openai/gpt-oss-120bGROQ_API_KEY=gsk_secret"):
+            text = llm.describe()
+            self.assertIn("LLM_MODEL in .env looks broken", text)
+            self.assertNotIn("gsk_secret", text)
+            with self.assertRaises(ValueError):
+                llm.chat_model()
+
+
 class GroqTests(unittest.TestCase):
     GROQ_URL = "https://api.groq.com/openai/v1"
 
     def test_groq_chat_with_gemini_embeddings(self):
         with env(LLM_PROVIDER="groq", GROQ_API_KEY="gq", GEMINI_API_KEY="g"):
             model = llm.chat_model("SALES_MODEL")
-            self.assertEqual(model.model_name, "llama-3.3-70b-versatile")
+            self.assertEqual(model.model_name, "openai/gpt-oss-120b")
             self.assertEqual(model.openai_api_base, self.GROQ_URL)
             self.assertEqual(model.openai_api_key.get_secret_value(), "gq")
             emb = llm.embeddings()
             self.assertEqual(emb.model, "gemini-embedding-001")
             self.assertEqual(emb.openai_api_base, GEMINI_URL)
             self.assertEqual(emb.openai_api_key.get_secret_value(), "g")
-            self.assertIn("groq chat=llama-3.3-70b-versatile key=set", llm.describe())
+            self.assertIn("groq chat=openai/gpt-oss-120b key=set", llm.describe())
             self.assertIn("embeddings=gemini/gemini-embedding-001 key=set", llm.describe())
 
     def test_groq_without_embeddings_uses_local_search(self):

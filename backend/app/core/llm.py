@@ -6,7 +6,7 @@ whole system can switch provider from .env.
 
     LLM_PROVIDER=openai   OPENAI_API_KEY   gpt-4o-mini / text-embedding-3-small   (default)
     LLM_PROVIDER=gemini   GEMINI_API_KEY   gemini-2.5-flash / gemini-embedding-001 (free tier)
-    LLM_PROVIDER=groq     GROQ_API_KEY     llama-3.3-70b-versatile / no embeddings (free tier)
+    LLM_PROVIDER=groq     GROQ_API_KEY     openai/gpt-oss-120b / no embeddings (free tier)
 
 Embeddings come from EMBEDDING_PROVIDER (openai or gemini). By default it is
 the chat provider when that one has embeddings, else gemini when
@@ -45,7 +45,7 @@ PROVIDERS = {
     "gemini": Provider("GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai/",
                        "gemini-2.5-flash", "gemini-embedding-001"),
     "groq": Provider("GROQ_API_KEY", "https://api.groq.com/openai/v1",
-                     "llama-3.3-70b-versatile", None),
+                     "openai/gpt-oss-120b", None),
 }
 
 
@@ -81,9 +81,22 @@ def is_openai() -> bool:
     return provider_name() == "openai" and base_url() is None
 
 
+def _checked_model(env_name: str, value: str) -> str:
+    """A model name never contains spaces or '='. If it does, two .env lines
+    were probably joined (e.g. "LLM_MODEL=xGROQ_API_KEY=..."), and printing the
+    value could leak a key, so refuse it without showing it."""
+    if any(ch in value for ch in "= \t"):
+        raise ValueError(f"{env_name} in .env looks broken (contains '=' or a space): "
+                         "put every setting on its own line")
+    return value
+
+
 def chat_model_name(agent_env: str | None = None) -> str:
-    return ((os.getenv(agent_env, "").strip() if agent_env else "")
-            or os.getenv("LLM_MODEL", "").strip() or _provider().chat_model)
+    for env_name in ([agent_env] if agent_env else []) + ["LLM_MODEL"]:
+        value = os.getenv(env_name, "").strip()
+        if value:
+            return _checked_model(env_name, value)
+    return _provider().chat_model
 
 
 def chat_model(agent_env: str | None = None, **kwargs):
@@ -142,8 +155,11 @@ def embedding_model_name() -> str | None:
         return None
     if name is None:
         return None
-    return (os.getenv("EMBEDDING_MODEL", "").strip()
-            or os.getenv("SALES_EMBEDDING_MODEL", "").strip() or PROVIDERS[name].embedding_model)
+    for env_name in ("EMBEDDING_MODEL", "SALES_EMBEDDING_MODEL"):
+        value = os.getenv(env_name, "").strip()
+        if value:
+            return _checked_model(env_name, value)
+    return PROVIDERS[name].embedding_model
 
 
 def embeddings():
@@ -166,6 +182,8 @@ def describe() -> str:
     """For the startup log, without the key."""
     try:
         name = provider_name()
+        chat_model_name()
+        embedding_model_name()
     except ValueError as exc:
         return f"invalid ({exc})"
     try:

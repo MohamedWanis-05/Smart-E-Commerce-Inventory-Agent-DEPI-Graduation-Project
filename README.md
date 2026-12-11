@@ -174,7 +174,7 @@ the whole system:
 | `LLM_PROVIDER` | Key in `.env` | Chat model | Embeddings | Cost |
 |----------------|---------------|------------|------------|------|
 | `openai` (default) | `OPENAI_API_KEY` | gpt-4o-mini | text-embedding-3-small | paid credits |
-| `groq` | `GROQ_API_KEY` | llama-3.3-70b-versatile | none of its own: uses Gemini's | free tier (rate limited) |
+| `groq` | `GROQ_API_KEY` | openai/gpt-oss-120b | none of its own: uses Gemini's | free tier (rate limited) |
 | `gemini` | `GEMINI_API_KEY` | gemini-2.5-flash | gemini-embedding-001 | free tier (rate limited) |
 
 Embeddings (semantic product and policy search in Qdrant) come from the chat
@@ -197,7 +197,7 @@ Recommended free setup, Groq for chat and Gemini for embeddings:
    .\.venv\Scripts\python.exe -m backend.app.rag.seed_knowledge
    ```
 4. Restart the API and check the first log lines, for example
-   `LLM provider: groq chat=llama-3.3-70b-versatile key=set | embeddings=gemini/gemini-embedding-001 key=set`
+   `LLM provider: groq chat=openai/gpt-oss-120b key=set | embeddings=gemini/gemini-embedding-001 key=set`
    and `agent modes: supervisor=llm sales=llm support=llm knowledge=qdrant inventory=llm`.
 
 Optional overrides: `LLM_MODEL` (chat model for every agent), per-agent
