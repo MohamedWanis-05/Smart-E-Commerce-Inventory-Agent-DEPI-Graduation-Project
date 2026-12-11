@@ -6,12 +6,19 @@ whole system can switch provider from .env.
 
     LLM_PROVIDER=openai   OPENAI_API_KEY   gpt-4o-mini / text-embedding-3-small   (default)
     LLM_PROVIDER=gemini   GEMINI_API_KEY   gemini-2.5-flash / gemini-embedding-001 (free tier)
+    LLM_PROVIDER=groq     GROQ_API_KEY     openai/gpt-oss-120b / no embeddings (free tier)
 
-Gemini is reached through its OpenAI-compatible endpoint, so the agents keep
-using the LangChain OpenAI classes.
+Embeddings come from EMBEDDING_PROVIDER (openai or gemini). By default it is
+the chat provider when that one has embeddings, else gemini when
+GEMINI_API_KEY is set. So "LLM_PROVIDER=groq" plus a Gemini key gives Groq
+chat with Gemini embeddings, both free. Without any embedding provider the
+Sales Agent and the policy search fall back to their local keyword modes.
+
+Gemini and Groq are reached through their OpenAI-compatible endpoints, so the
+agents keep using the LangChain OpenAI classes.
 
 Overrides (optional):
-    LLM_API_KEY, LLM_BASE_URL         any OpenAI-compatible provider
+    LLM_API_KEY, LLM_BASE_URL         chat: any OpenAI-compatible provider
     LLM_MODEL                         chat model for every agent
     <AGENT>_MODEL                     e.g. SALES_MODEL, SUPPORT_MODEL (wins over LLM_MODEL)
     EMBEDDING_MODEL                   embeddings (SALES_EMBEDDING_MODEL still works)
@@ -30,13 +37,15 @@ class Provider:
     key_env: str
     base_url: str | None
     chat_model: str
-    embedding_model: str
+    embedding_model: str | None   # None: the provider has no embeddings API
 
 
 PROVIDERS = {
     "openai": Provider("OPENAI_API_KEY", None, "gpt-4o-mini", "text-embedding-3-small"),
     "gemini": Provider("GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai/",
                        "gemini-2.5-flash", "gemini-embedding-001"),
+    "groq": Provider("GROQ_API_KEY", "https://api.groq.com/openai/v1",
+                     "openai/gpt-oss-120b", None),
 }
 
 
@@ -72,9 +81,22 @@ def is_openai() -> bool:
     return provider_name() == "openai" and base_url() is None
 
 
+def _checked_model(env_name: str, value: str) -> str:
+    """A model name never contains spaces or '='. If it does, two .env lines
+    were probably joined (e.g. "LLM_MODEL=xGROQ_API_KEY=..."), and printing the
+    value could leak a key, so refuse it without showing it."""
+    if any(ch in value for ch in "= \t"):
+        raise ValueError(f"{env_name} in .env looks broken (contains '=' or a space): "
+                         "put every setting on its own line")
+    return value
+
+
 def chat_model_name(agent_env: str | None = None) -> str:
-    return ((os.getenv(agent_env, "").strip() if agent_env else "")
-            or os.getenv("LLM_MODEL", "").strip() or _provider().chat_model)
+    for env_name in ([agent_env] if agent_env else []) + ["LLM_MODEL"]:
+        value = os.getenv(env_name, "").strip()
+        if value:
+            return _checked_model(env_name, value)
+    return _provider().chat_model
 
 
 def chat_model(agent_env: str | None = None, **kwargs):
@@ -97,16 +119,58 @@ def structured(model, schema):
     return model.with_structured_output(schema, method="function_calling")
 
 
-def embedding_model_name() -> str:
-    return (os.getenv("EMBEDDING_MODEL", "").strip()
-            or os.getenv("SALES_EMBEDDING_MODEL", "").strip() or _provider().embedding_model)
+def embedding_provider_name() -> str | None:
+    """The provider used for embeddings, or None when none is available."""
+    name = os.getenv("EMBEDDING_PROVIDER", "").strip().lower()
+    if name:
+        if name not in PROVIDERS or PROVIDERS[name].embedding_model is None:
+            raise ValueError(f"EMBEDDING_PROVIDER must be openai or gemini, not {name!r}")
+        return name
+    chat = provider_name()
+    if PROVIDERS[chat].embedding_model is not None:
+        return chat
+    if os.getenv("GEMINI_API_KEY", "").strip():
+        return "gemini"
+    return None
+
+
+def _embedding_key(name: str) -> str | None:
+    if name == provider_name() and os.getenv("LLM_API_KEY", "").strip():
+        return os.getenv("LLM_API_KEY").strip()
+    return os.getenv(PROVIDERS[name].key_env, "").strip() or None
+
+
+def embeddings_configured() -> bool:
+    try:
+        name = embedding_provider_name()
+    except ValueError:
+        return False
+    return name is not None and _embedding_key(name) is not None
+
+
+def embedding_model_name() -> str | None:
+    try:
+        name = embedding_provider_name()
+    except ValueError:
+        return None
+    if name is None:
+        return None
+    for env_name in ("EMBEDDING_MODEL", "SALES_EMBEDDING_MODEL"):
+        value = os.getenv(env_name, "").strip()
+        if value:
+            return _checked_model(env_name, value)
+    return PROVIDERS[name].embedding_model
 
 
 def embeddings():
     from langchain_openai import OpenAIEmbeddings
 
-    kwargs = {"model": embedding_model_name(), "api_key": api_key()}
-    url = base_url()
+    name = embedding_provider_name()
+    if name is None:
+        raise RuntimeError("No embedding provider: set GEMINI_API_KEY (free) or "
+                           "OPENAI_API_KEY, or EMBEDDING_PROVIDER")
+    kwargs = {"model": embedding_model_name(), "api_key": _embedding_key(name)}
+    url = PROVIDERS[name].base_url
     if url:
         kwargs["base_url"] = url
         # LangChain sends OpenAI token ids by default; other providers want text.
@@ -118,7 +182,15 @@ def describe() -> str:
     """For the startup log, without the key."""
     try:
         name = provider_name()
+        chat_model_name()
+        embedding_model_name()
     except ValueError as exc:
         return f"invalid ({exc})"
-    return (f"{name} chat={chat_model_name()} embeddings={embedding_model_name()} "
-            f"key={'set' if is_configured() else 'missing'}")
+    try:
+        emb = embedding_provider_name()
+    except ValueError as exc:
+        emb = f"invalid ({exc})"
+    emb_text = (f"{emb}/{embedding_model_name()} key={'set' if embeddings_configured() else 'missing'}"
+                if emb else "none (local search)")
+    return (f"{name} chat={chat_model_name()} key={'set' if is_configured() else 'missing'} | "
+            f"embeddings={emb_text}")

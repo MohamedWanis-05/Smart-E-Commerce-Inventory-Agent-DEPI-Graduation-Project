@@ -25,7 +25,7 @@ from .core.config import agent_mode, get_settings
 from .agents.inventory.factory import describe_mode as inventory_mode
 from .rag.knowledge_base import describe_mode as knowledge_mode
 from .jobs import inventory_job
-from .sales_api import router as sales_router
+from .sales_api import router as sales_router, sales_mode
 from .services.errors import DomainError
 
 # App logs (agents, scheduler) at LOG_LEVEL, default INFO. Uvicorn keeps its own.
@@ -43,7 +43,7 @@ async def lifespan(app: FastAPI):
     log.info("LLM provider: %s", llm.describe())
     log.info("agent modes: supervisor=%s sales=%s support=%s knowledge=%s inventory=%s "
              "(llm = uses the provider above, local = no API key needed)",
-             agent_mode("SUPERVISOR_MODE"), agent_mode("SALES_MODE"),
+             agent_mode("SUPERVISOR_MODE"), sales_mode(),
              agent_mode("SUPPORT_MODE"), knowledge_mode(), inventory_mode())
     # Inventory Agent every INVENTORY_INTERVAL_MINUTES (default 60).
     # INVENTORY_ENABLED=false turns it off.

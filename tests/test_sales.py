@@ -68,3 +68,43 @@ class SalesTests(unittest.TestCase):
         result = self.graph.invoke({"message": "Headset under EGP 100"})
         self.assertEqual(result["products"], [])
         self.assertEqual(result["reply"], "No suitable products found.")
+
+
+class CategoryFilterTests(unittest.TestCase):
+    """The model may name a category that is not in the catalog ("Headphones")."""
+
+    def setUp(self):
+        self.client = QdrantClient(":memory:")
+        self.addCleanup(self.client.close)
+        self.client.create_collection(
+            "products", vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE)
+        )
+        base = {"price": 69, "currency": "USD", "is_active": True, "in_stock": True}
+        self.client.upsert("products", [
+            models.PointStruct(id=1, vector=[1.0, 0.0], payload={
+                **base, "id": 1, "name": "Sport Fit Earbuds", "category": "Audio"}),
+            models.PointStruct(id=2, vector=[1.0, 0.0], payload={
+                **base, "id": 2, "name": "Trail Bottle", "category": "Outdoors"}),
+        ])
+        embeddings = Mock()
+        embeddings.embed_query.return_value = [1.0, 0.0]
+        self.catalog = QdrantCatalog(self.client, embeddings, "products")
+
+    def intent(self, category):
+        return Intent(action="search", query="earbuds for the gym", category=category,
+                      currency="USD", min_price=None, max_price=100, requirements=[],
+                      preferences=[], reply="")
+
+    def test_unknown_category_is_ignored_instead_of_matching_nothing(self):
+        ids = {p.id for p in self.catalog.search("earbuds", self.intent("Headphones"))}
+        self.assertEqual(ids, {1, 2})
+        ids = {p.id for p in self.catalog.search("earbuds", self.intent("سماعات"))}
+        self.assertEqual(ids, {1, 2})
+
+    def test_known_category_filters_case_insensitively(self):
+        ids = {p.id for p in self.catalog.search("earbuds", self.intent("audio"))}
+        self.assertEqual(ids, {1})
+
+    def test_prompt_lists_the_catalog_categories(self):
+        from backend.app.agents.sales import EXTRACT
+        self.assertIn("Catalog categories: Audio, Home, Outdoors, Tech", EXTRACT)

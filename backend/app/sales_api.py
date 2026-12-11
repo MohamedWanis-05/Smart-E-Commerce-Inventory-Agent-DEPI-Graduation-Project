@@ -14,10 +14,19 @@ router = APIRouter(tags=["chat"])
 ChatText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
+def sales_mode() -> str:
+    """'llm' or 'local', as sales_agent() will choose (also for the startup log)."""
+    from .core.llm import embeddings_configured
+    if agent_mode("SALES_MODE") == "local" or not embeddings_configured():
+        return "local"
+    return "llm"
+
+
 @lru_cache(maxsize=1)
 def sales_agent():
-    # Local mode with SALES_MODE=local or when no OpenAI key is set.
-    if agent_mode("SALES_MODE") == "local":
+    # Local mode with SALES_MODE=local, without an LLM key, or without an
+    # embedding provider (the LLM agent searches the catalog in Qdrant).
+    if sales_mode() == "local":
         return LocalSales()
     return create_sales_agent()
 

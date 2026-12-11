@@ -171,8 +171,9 @@ def seed(client, embeddings, collection: str = DEFAULT_COLLECTION,
 
 
 def _has_api_key() -> bool:
-    from ..core.llm import is_configured
-    return is_configured()
+    """Semantic search needs an embedding provider (see core/llm.py)."""
+    from ..core.llm import embeddings_configured
+    return embeddings_configured()
 
 
 def describe_mode() -> str:
