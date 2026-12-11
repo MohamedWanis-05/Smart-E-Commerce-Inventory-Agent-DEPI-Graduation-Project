@@ -166,39 +166,47 @@ Business rules worth knowing:
   inside the API process. Set `INVENTORY_ENABLED=false` to turn it off.
 * Set `JWT_SECRET` in `.env` to a long random value outside local development.
 
-## Choosing the LLM provider (OpenAI or free Gemini)
+## Choosing the LLM provider (OpenAI, Groq or Gemini)
 
-All agents get their models from `backend/app/core/llm.py`, so one setting in
-`.env` switches the whole system:
+All agents get their models from `backend/app/core/llm.py`, so `.env` switches
+the whole system:
 
 | `LLM_PROVIDER` | Key in `.env` | Chat model | Embeddings | Cost |
 |----------------|---------------|------------|------------|------|
 | `openai` (default) | `OPENAI_API_KEY` | gpt-4o-mini | text-embedding-3-small | paid credits |
+| `groq` | `GROQ_API_KEY` | llama-3.3-70b-versatile | none of its own: uses Gemini's | free tier (rate limited) |
 | `gemini` | `GEMINI_API_KEY` | gemini-2.5-flash | gemini-embedding-001 | free tier (rate limited) |
 
-To use Gemini for free:
+Embeddings (semantic product and policy search in Qdrant) come from the chat
+provider when it has them, otherwise from Gemini when `GEMINI_API_KEY` is set.
+Force one with `EMBEDDING_PROVIDER=openai` or `gemini`. Without any embedding
+provider, the Sales Agent and the policy search use their local keyword modes.
 
-1. Create a key at https://aistudio.google.com/apikey
-2. In `.env`:
+Recommended free setup, Groq for chat and Gemini for embeddings:
+
+1. Create keys at https://console.groq.com/keys and https://aistudio.google.com/apikey
+2. In `.env` (each key once):
    ```
-   LLM_PROVIDER=gemini
+   LLM_PROVIDER=groq
+   GROQ_API_KEY=...
    GEMINI_API_KEY=...
    ```
-3. Rebuild the Qdrant indexes, because Gemini embeddings have a different
-   size than OpenAI's:
+3. Build the Qdrant indexes (again whenever the embedding model changes):
    ```powershell
    .\.venv\Scripts\python.exe -m backend.app.seed_catalog
    .\.venv\Scripts\python.exe -m backend.app.rag.seed_knowledge
    ```
-4. Restart the API. The first log lines show the provider and each agent's
-   mode, for example
-   `LLM provider: gemini chat=gemini-2.5-flash embeddings=gemini-embedding-001 key=set`.
+4. Restart the API and check the first log lines, for example
+   `LLM provider: groq chat=llama-3.3-70b-versatile key=set | embeddings=gemini/gemini-embedding-001 key=set`
+   and `agent modes: supervisor=llm sales=llm support=llm knowledge=qdrant inventory=llm`.
 
 Optional overrides: `LLM_MODEL` (chat model for every agent), per-agent
 `SALES_MODEL`, `SUPPORT_MODEL`, `SUPERVISOR_MODEL`, `INVENTORY_MODEL`,
 `EMBEDDING_MODEL`, and `LLM_BASE_URL` / `LLM_API_KEY` for another
-OpenAI-compatible provider. Gemini is reached through its OpenAI-compatible
-endpoint; structured outputs use function calling there.
+OpenAI-compatible chat provider. Structured outputs use function calling
+outside OpenAI. Free tiers limit requests per minute: a full Inventory Agent
+review calls the model for every product, so it can hit the limit; wait a
+minute and run it again.
 
 ## Supervisor, guardrails and chat history
 

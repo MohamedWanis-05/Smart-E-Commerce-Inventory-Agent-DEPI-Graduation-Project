@@ -65,6 +65,43 @@ class ProviderTests(unittest.TestCase):
             self.assertNotIn("g-secret-value", text)
 
 
+class GroqTests(unittest.TestCase):
+    GROQ_URL = "https://api.groq.com/openai/v1"
+
+    def test_groq_chat_with_gemini_embeddings(self):
+        with env(LLM_PROVIDER="groq", GROQ_API_KEY="gq", GEMINI_API_KEY="g"):
+            model = llm.chat_model("SALES_MODEL")
+            self.assertEqual(model.model_name, "llama-3.3-70b-versatile")
+            self.assertEqual(model.openai_api_base, self.GROQ_URL)
+            self.assertEqual(model.openai_api_key.get_secret_value(), "gq")
+            emb = llm.embeddings()
+            self.assertEqual(emb.model, "gemini-embedding-001")
+            self.assertEqual(emb.openai_api_base, GEMINI_URL)
+            self.assertEqual(emb.openai_api_key.get_secret_value(), "g")
+            self.assertIn("groq chat=llama-3.3-70b-versatile key=set", llm.describe())
+            self.assertIn("embeddings=gemini/gemini-embedding-001 key=set", llm.describe())
+
+    def test_groq_without_embeddings_uses_local_search(self):
+        from backend.app.rag.knowledge_base import describe_mode as kb_mode
+        from backend.app.sales_api import sales_mode
+
+        with env(LLM_PROVIDER="groq", GROQ_API_KEY="gq"):
+            self.assertTrue(llm.is_configured())
+            self.assertFalse(llm.embeddings_configured())
+            self.assertEqual((sales_mode(), kb_mode()), ("local", "local"))
+            self.assertEqual(config.agent_mode("SUPPORT_MODE"), "llm")
+            self.assertIn("none (local search)", llm.describe())
+            with self.assertRaises(RuntimeError):
+                llm.embeddings()
+
+    def test_embedding_provider_override(self):
+        with env(LLM_PROVIDER="gemini", GEMINI_API_KEY="g", OPENAI_API_KEY="sk",
+                 EMBEDDING_PROVIDER="openai"):
+            self.assertEqual(llm.embeddings().model, "text-embedding-3-small")
+        with env(LLM_PROVIDER="groq", GROQ_API_KEY="gq", EMBEDDING_PROVIDER="groq"):
+            self.assertFalse(llm.embeddings_configured())
+
+
 class FakeModel:
     def __init__(self):
         self.calls = []
