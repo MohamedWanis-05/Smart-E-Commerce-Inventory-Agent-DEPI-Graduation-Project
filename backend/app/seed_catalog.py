@@ -32,7 +32,9 @@ def seed(client, embeddings, collection):
 
 
 if __name__ == "__main__":
-    collection = os.environ["SALES_QDRANT_COLLECTION"]
+    from .core.config import get_settings
+    get_settings()   # load .env
+    collection = os.getenv("SALES_QDRANT_COLLECTION", "")
     if collection != "sales_demo":
         raise SystemExit("Set SALES_QDRANT_COLLECTION=sales_demo to seed the demo catalog.")
     client = create_qdrant_client()

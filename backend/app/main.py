@@ -19,8 +19,10 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .api import auth, cart, inventory, orders, products, support
-from .core.config import get_settings
+from .api import auth, cart, chat, inventory, orders, products, support
+from .core.config import agent_mode, get_settings
+from .agents.inventory.factory import describe_mode as inventory_mode
+from .rag.knowledge_base import describe_mode as knowledge_mode
 from .jobs import inventory_job
 from .sales_api import router as sales_router
 from .services.errors import DomainError
@@ -34,8 +36,13 @@ API_PREFIX = "/api/v1"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if get_settings().using_dev_jwt_secret:
+    settings = get_settings()
+    if settings.using_dev_jwt_secret:
         log.warning("JWT_SECRET is not set; using the development secret")
+    log.info("agent modes: supervisor=%s sales=%s support=%s knowledge=%s inventory=%s "
+             "(llm = OpenAI, local = no API key needed)",
+             agent_mode("SUPERVISOR_MODE"), agent_mode("SALES_MODE"),
+             agent_mode("SUPPORT_MODE"), knowledge_mode(), inventory_mode())
     # Inventory Agent every INVENTORY_INTERVAL_MINUTES (default 60).
     # INVENTORY_ENABLED=false turns it off.
     scheduler = inventory_job.start_scheduler()
@@ -59,7 +66,7 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok"}
 
-    for module in (auth, products, cart, orders, inventory, support):
+    for module in (auth, products, cart, orders, inventory, support, chat):
         app.include_router(module.router, prefix=API_PREFIX)
     app.include_router(sales_router)
     return app

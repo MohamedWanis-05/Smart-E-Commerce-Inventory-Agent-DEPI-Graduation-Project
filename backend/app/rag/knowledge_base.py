@@ -174,6 +174,13 @@ def _has_api_key() -> bool:
     return bool(os.getenv("OPENAI_API_KEY", "").strip())
 
 
+def describe_mode() -> str:
+    """'qdrant' or 'local', as create_knowledge_base will try first (for logs)."""
+    if os.getenv("KNOWLEDGE_MODE", "").lower() == "local" or not _has_api_key():
+        return "local"
+    return "qdrant"
+
+
 def create_knowledge_base() -> KnowledgeBase:
     """Qdrant when possible, otherwise the local keyword search.
 

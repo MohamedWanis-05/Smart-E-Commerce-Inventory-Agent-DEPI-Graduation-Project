@@ -17,7 +17,12 @@ DEV_JWT_SECRET = "dev-only-secret-change-me-in-env"
 
 
 def _load_dotenv() -> None:
-    """Minimal .env loader: KEY=VALUE lines, existing env vars win."""
+    """Minimal .env loader: KEY=VALUE lines.
+
+    A variable already set in the environment wins, unless it is set but
+    empty: then the .env value is used. (An empty OPENAI_API_KEY left in a
+    terminal used to hide the key in .env.)
+    """
     path = ROOT_DIR / ".env"
     if not path.exists():
         return
@@ -26,7 +31,9 @@ def _load_dotenv() -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if not os.environ.get(key):
+            os.environ[key] = value
 
 
 class Settings:
@@ -53,6 +60,15 @@ class Settings:
         return self.jwt_secret == DEV_JWT_SECRET
 
 
+def agent_mode(mode_env: str) -> str:
+    """'llm' when an OpenAI key is set and <mode_env> is not 'local', else 'local'."""
+    if os.getenv(mode_env, "").strip().lower() == "local":
+        return "local"
+    return "llm" if os.getenv("OPENAI_API_KEY", "").strip() else "local"
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    """Settings for this process. The first call also loads .env, so command
+    line scripts call it before reading any os.getenv value."""
     return Settings()
