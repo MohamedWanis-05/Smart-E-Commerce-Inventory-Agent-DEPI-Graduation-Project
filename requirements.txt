@@ -1,6 +1,6 @@
 langgraph>=1,<2
 langchain-openai>=1,<2
-qdrant-client>=1.14,<2
+qdrant-client>=1.19,<1.22   # stay within one minor version of the Qdrant server
 fastapi>=0.115,<1
 uvicorn>=0.34,<1
 sqlalchemy>=2.0,<3
