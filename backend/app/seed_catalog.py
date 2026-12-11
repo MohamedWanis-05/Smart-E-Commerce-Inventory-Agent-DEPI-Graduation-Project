@@ -15,6 +15,11 @@ def seed(client, embeddings, collection):
     vectors = embeddings.embed_documents([
         f"{row['name']} ({row['category']}): {row['description']}" for row in rows
     ])
+    if client.collection_exists(collection):
+        size = client.get_collection(collection).config.params.vectors.size
+        if size != len(vectors[0]):
+            # The embedding model changed (e.g. OpenAI -> Gemini): rebuild the demo index.
+            client.delete_collection(collection)
     if not client.collection_exists(collection):
         client.create_collection(
             collection,

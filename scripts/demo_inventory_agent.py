@@ -472,11 +472,11 @@ async def async_main(args) -> int:
         os.getenv("INVENTORY_API_KEY")
         or os.getenv("XAI_API_KEY")
         or os.getenv("GROK_API_KEY")
-        or os.getenv("OPENAI_API_KEY")
     )
-    if not api_key:
-        print("No API key found. Set INVENTORY_API_KEY (or XAI_API_KEY / "
-              "OPENAI_API_KEY) in .env or the environment.")
+    from backend.app.core import llm
+    if not api_key and not llm.is_configured():
+        print("No API key found. Set OPENAI_API_KEY, or LLM_PROVIDER=gemini with "
+              "GEMINI_API_KEY, or INVENTORY_API_KEY, in .env.")
         return 2
 
     model_name = os.getenv("INVENTORY_MODEL", "gpt-4o-mini")
@@ -487,7 +487,9 @@ async def async_main(args) -> int:
     )
 
     if args.check:
-        print(f"Checking connectivity | model={model_name} | base={api_base}")
+        target = (f"model={model_name} | base={api_base}" if api_key
+                  else f"provider={llm.describe()}")
+        print(f"Checking connectivity | {target}")
         reply = create_chat_model().invoke("Reply with exactly: OK")
         print("reply:", reply.content)
         return 0

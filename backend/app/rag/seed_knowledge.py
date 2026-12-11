@@ -3,7 +3,8 @@ Index the store policies (backend/app/knowledge/policies/*.md) in Qdrant.
 
     python -m backend.app.rag.seed_knowledge
 
-Needs OPENAI_API_KEY (embeddings) and a Qdrant server (docker compose up -d)
+Needs an LLM API key for embeddings (OPENAI_API_KEY, or GEMINI_API_KEY with
+LLM_PROVIDER=gemini) and a Qdrant server (docker compose up -d)
 or SALES_QDRANT_PATH for embedded Qdrant. Re-run after editing the policies.
 """
 import os

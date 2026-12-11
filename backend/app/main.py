@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .api import auth, cart, chat, inventory, orders, products, support
+from .core import llm
 from .core.config import agent_mode, get_settings
 from .agents.inventory.factory import describe_mode as inventory_mode
 from .rag.knowledge_base import describe_mode as knowledge_mode
@@ -39,8 +40,9 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     if settings.using_dev_jwt_secret:
         log.warning("JWT_SECRET is not set; using the development secret")
+    log.info("LLM provider: %s", llm.describe())
     log.info("agent modes: supervisor=%s sales=%s support=%s knowledge=%s inventory=%s "
-             "(llm = OpenAI, local = no API key needed)",
+             "(llm = uses the provider above, local = no API key needed)",
              agent_mode("SUPERVISOR_MODE"), agent_mode("SALES_MODE"),
              agent_mode("SUPPORT_MODE"), knowledge_mode(), inventory_mode())
     # Inventory Agent every INVENTORY_INTERVAL_MINUTES (default 60).

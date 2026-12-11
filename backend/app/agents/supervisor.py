@@ -19,7 +19,7 @@ ROUTES
     greeting   hello / thanks
     off_topic  anything that is not about the store (refused by a guardrail)
 
-The router is an LLM with structured output when OPENAI_API_KEY is set
+The router is an LLM with structured output when the LLM provider's key is set
 (SUPERVISOR_MODE=local forces keyword rules), and keyword rules otherwise or
 when the LLM call fails.
 """
@@ -90,7 +90,8 @@ def route_by_rules(message: str, is_admin: bool) -> RouteDecision:
 
 class LLMRouter:
     def __init__(self, model):
-        self.model = model.with_structured_output(RouteDecision)
+        from ..core.llm import structured
+        self.model = structured(model, RouteDecision)
 
     def __call__(self, message: str, history: list[str], is_admin: bool) -> RouteDecision:
         try:
@@ -295,9 +296,8 @@ def create_supervisor() -> Supervisor:
         return knowledge_cache["kb"]
 
     if agent_mode("SUPERVISOR_MODE") == "llm":
-        from langchain_openai import ChatOpenAI
-        router = LLMRouter(ChatOpenAI(model=os.getenv("SUPERVISOR_MODEL", "gpt-4o-mini"),
-                                      temperature=0, timeout=20, max_retries=1))
+        from ..core import llm
+        router = LLMRouter(llm.chat_model("SUPERVISOR_MODEL", timeout=20, max_retries=1))
     else:
         router = rules_router
     graph = build_supervisor(router, sales_agent,
