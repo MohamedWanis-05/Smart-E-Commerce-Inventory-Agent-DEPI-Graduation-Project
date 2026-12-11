@@ -69,6 +69,11 @@ def create_inventory_port() -> InventoryDataPort:
     return PostgresInventoryPort()
 
 
+def describe_mode() -> str:
+    """'llm' when an API key is configured, else 'rules' (for logs)."""
+    return "llm" if _first_env(_API_KEY_ENVS) else "rules"
+
+
 def create_inventory_runner(port: InventoryDataPort | None = None,
                             today_fn=date.today) -> InventoryRunner:
     """Assemble one runner. A port can be injected for tests / local mode."""

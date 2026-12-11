@@ -13,6 +13,8 @@ from .knowledge_base import DEFAULT_COLLECTION, seed
 
 
 def main() -> None:
+    from ..core.config import get_settings
+    get_settings()   # load .env
     collection = os.getenv("KNOWLEDGE_QDRANT_COLLECTION", DEFAULT_COLLECTION)
     client = create_qdrant_client()
     try:

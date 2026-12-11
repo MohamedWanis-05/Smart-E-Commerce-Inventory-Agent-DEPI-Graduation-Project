@@ -7,6 +7,8 @@ from .sales import create_sales_agent
 
 
 def main():
+    from ..core.config import get_settings
+    get_settings()   # load .env
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("message")
     args = parser.parse_args()

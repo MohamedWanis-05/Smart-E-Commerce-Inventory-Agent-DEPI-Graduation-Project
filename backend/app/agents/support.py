@@ -408,8 +408,8 @@ class LocalSupport:
 # Factory
 # =============================================================================
 def _use_llm() -> bool:
-    return (os.getenv("SUPPORT_MODE", "").lower() != "local"
-            and bool(os.getenv("OPENAI_API_KEY", "").strip()))
+    from ..core.config import agent_mode
+    return agent_mode("SUPPORT_MODE") == "llm"
 
 
 def create_support_agent(user_id: int, knowledge: KnowledgeBase | None = None,

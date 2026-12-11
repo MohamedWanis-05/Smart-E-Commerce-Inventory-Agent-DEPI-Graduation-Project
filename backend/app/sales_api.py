@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from typing import Annotated
 
 from .agents.sales import create_sales_agent
+from .core.config import agent_mode
 from .local_sales import LocalSales
 
 router = APIRouter(tags=["chat"])
@@ -15,7 +16,8 @@ ChatText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 
 @lru_cache(maxsize=1)
 def sales_agent():
-    if os.getenv("SALES_MODE") == "local":
+    # Local mode with SALES_MODE=local or when no OpenAI key is set.
+    if agent_mode("SALES_MODE") == "local":
         return LocalSales()
     return create_sales_agent()
 

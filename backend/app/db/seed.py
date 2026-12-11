@@ -119,6 +119,8 @@ def reset(db: Session) -> None:
 
 
 def main() -> None:
+    from ..core.config import get_settings
+    get_settings()   # load .env
     parser = argparse.ArgumentParser(description="Seed the demo database.")
     parser.add_argument("--reset", action="store_true", help="delete all data first")
     args = parser.parse_args()
