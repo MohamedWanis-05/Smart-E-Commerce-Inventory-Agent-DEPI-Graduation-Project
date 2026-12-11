@@ -5,6 +5,8 @@ with LangGraph helps customers find products and get support, and keeps the
 store's inventory healthy. It uses Retrieval-Augmented Generation (RAG),
 tool calling and structured outputs validated with Pydantic.
 
+Documentation: [architecture](docs/architecture.md) · [API reference](docs/api.md)
+
 ---
 
 ## ✨ Key Features
@@ -21,7 +23,7 @@ tool calling and structured outputs validated with Pydantic.
 ## 🛠️ Tech Stack
 
 * **Agents:** LangGraph, LangChain
-* **LLM:** OpenAI (gpt-4o-mini)
+* **LLM:** OpenAI, Groq or Gemini (chosen with `LLM_PROVIDER`)
 * **Vector DB:** Qdrant
 * **Database:** PostgreSQL 16, SQLAlchemy 2, Alembic
 * **Backend:** Python 3.11+, FastAPI, Pydantic
@@ -307,126 +309,55 @@ storefront all read it, so product IDs match everywhere.
 
 ## React frontend
 
-The frontend is a responsive implementation of the supplied Orbita design,
-branded **Smart E-Commerce & Inventory Agent**. Storefront chat sends requests
-to the Python Sales Agent. Sign-in, checkout, and admin actions use local demo data.
+The storefront (`src/`) is a React + Vite app on top of the API. Everything a
+customer or admin sees comes from the backend: products and live stock,
+accounts, cart, orders, returns, the chat (Supervisor) and the shop dashboard.
 
-### Requirements
+| Screen | What it does | API |
+|--------|--------------|-----|
+| Shop | Live catalog and stock; search, categories, sorting; sold-out items cannot be added | `GET /products` |
+| Bag | Works signed out (kept in the browser) and moves into the account on sign-in; checkout needs an account and reduces stock | `/cart`, `POST /orders` |
+| Orders | The signed-in customer's orders with tracking steps, cancel (pending/confirmed), ask in chat, start a return | `/orders`, `/returns` |
+| Chat | One conversation with the Supervisor; shows which agent answered, product and order cards, policy sources; the conversation is restored after a reload | `/chat`, `/chat/sessions/{id}/messages` |
+| Sign in | Real login and registration (JWT kept in `localStorage`) | `/auth/*` |
+| For your shop (admins) | Stock metrics, Run stock check (Inventory Agent), purchase orders to approve / reject / mark ordered / receive, open orders to move along, return requests | `/inventory*`, `/purchase-orders*`, `/admin/*` |
 
-- Node.js 22.12 or newer (Node.js 24 LTS recommended), or Node.js 20.19+.
-- npm, included with Node.js.
+Product artwork, colours and ratings are design data in `src/catalog.json`,
+matched to database products by id. `src/api.js` is the only file that calls
+the backend; each screen is in `src/pages/`.
 
-### Run the frontend
+### Run it
 
-From the repository root:
+Start the database and the API first (see **Database** and **Backend API**),
+then in a second terminal:
 
 ```sh
-git clone https://github.com/MohamedWanis-05/Smart-E-Commerce-Inventory-Agent-DEPI-Graduation-Project.git
-cd Smart-E-Commerce-Inventory-Agent-DEPI-Graduation-Project
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite, normally `http://localhost:5173`.
-If you already cloned the repository, start with `npm ci` in its root.
-Browsing the demo storefront works with Vite alone. Start the Sales API to
-enable recommendations in chat. Stop the development server with **Ctrl+C**.
+Open `http://localhost:5173`. Vite forwards every `/api` request to the API on
+port 8000. Sign in with `customer@souq.local` / `customer12345`, or with
+`admin@souq.local` / `admin12345` to open the dashboard. Without an LLM key
+the agents run in their local modes, so the whole demo works offline.
 
-### Run a live Sales Agent demo
+For production, `npm run build` writes the static files to `dist/`; serve them
+behind a web server that forwards `/api` to the FastAPI app.
 
-For credential-free local chat, run these two lines in Command Prompt from
-the project root. Local mode searches the shared catalog by keyword and USD
-budget and starts without a Qdrant seed.
+### End-to-end tests
 
-```cmd
-set "SALES_MODE=local"
-.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
-```
-
-### Run with OpenAI and Qdrant
-
-From the repository root in PowerShell, install the Python dependencies and
-set `OPENAI_API_KEY` in that terminal. Run these commands in the same terminal.
+`tests/e2e/test_storefront.py` drives a real browser through the three demo
+scenarios: a guest's bag moving into the account and an order reducing stock;
+the assistant finding products, tracking an order and opening a return; and
+the Inventory Agent drafting a purchase order that the admin approves and
+receives. With the API (`INVENTORY_ENABLED=false`) and Vite running on a
+freshly seeded database:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-$env:SALES_QDRANT_PATH = ".sales-qdrant"
-$env:SALES_QDRANT_COLLECTION = "sales_demo"
-.\.venv\Scripts\python.exe -m backend.app.seed_catalog
-.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe -m backend.app.db.seed --reset
+$env:E2E_BASE_URL = "http://127.0.0.1:5173"
+.\.venv\Scripts\python.exe -m unittest tests.e2e.test_storefront -v
 ```
 
-The seed indexes the six storefront products from `src/catalog.json` using the
-configured OpenAI embedding model. It upserts by stable numeric ID. Stop the
-API before reseeding because embedded Qdrant locks its storage directory.
-Use a fresh directory if you change the embedding model. To use a Qdrant
-server instead, leave `SALES_QDRANT_PATH` unset and set `SALES_QDRANT_URL`.
-
-Start Vite in a second terminal. Open chat and try **Headphones under $150 USD**.
-The storefront shows the returned catalog products and lets you add matching
-items to the cart. Vite proxies every `/api` route to port 8000 in dev and
-preview. A deployed storefront needs the same routes forwarded to the API.
-
-### Build and preview
-
-```sh
-npm run build
-npm run preview
-```
-
-The production files are generated in `dist/`. The preview command normally
-serves them at `http://localhost:4173`; use the URL printed in the terminal.
-The app uses local fonts for Onest and Red Hat Mono, and loads Bagel Fat One
-from Google Fonts, with a fallback font when unavailable. Font license notices
-are in `public/assets/FONT-LICENSES.txt`.
-
-### Screens and demo flows
-
-- **Storefront:** suggested searches, category and price sorting, product
-  details, favorites feedback, and an expandable catalog.
-- **Cart and checkout:** add/remove products, change quantities, validate
-  delivery fields, and place a demo order without collecting payment.
-- **Orders:** view sample and newly created orders, filter by status, and
-  open the assistant for tracking or a return request.
-- **Chat:** Sales Agent product recommendations, follow-up messages, and
-  conversation reset.
-- **Sign-in:** a clearly labeled demo form; no account is created or authenticated.
-- **Back office:** select **For your shop** to view sample stock activity and
-  approve or send back a sample purchase order.
-
-Cart and demo orders persist in the current browser using `localStorage`
-keys `smart-commerce-cart` and `smart-commerce-orders`. Delivery fields and
-passwords are not saved. Clear those two keys in browser developer tools to
-reset the saved demo data. Navigation and other UI state reset on reload.
-
-### Frontend changes in this update
-
-- Added the React/Vite application, npm lockfile, and responsive screens.
-- Adapted the design's lavender, navy, orange, pink, and lime palette and
-  typography to the repository's product name.
-- Replaced muted gray text with navy on light surfaces and light text on
-  dark panels throughout the application.
-- Fixed the overlapping chat heading at desktop and mobile widths.
-- Added delivery validation, cart totals, demo order persistence, computed
-  purchase-order totals, and working catalog expansion and team navigation.
-- Added keyboard focus handling and Escape dismissal to product dialogs,
-  and prevented pending chat replies from leaking into a reset conversation.
-
-### Frontend source layout
-
-```text
-src/App.jsx          Screens, Sales API client, and local demo interactions
-src/catalog.json     Shared storefront and Qdrant demo catalog
-src/styles.css       Theme, component styles, and responsive layouts
-src/main.jsx         React entry point
-public/assets/       Bundled fonts and license notices
-index.html           Application HTML and product metadata
-vite.config.js       React/Vite configuration
-package.json         Frontend dependencies and run/build/preview commands
-```
-
-Frontend validation: `npm run build`, plus manual desktop and mobile browser
-checks for search, cart totals, required delivery fields, order creation,
-admin approval, catalog expansion, navigation, chat reset, and dialog keyboard
-controls. No automated frontend test suite is configured. Backend tests remain
-available using the command documented in the Sales Agent section above.
