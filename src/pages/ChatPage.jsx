@@ -32,7 +32,7 @@ export default function ChatPage({ user, messages, sending, input, setInput, sen
           const product = productsById[item.id];
           return <div className="chat-product" key={item.id}>
             {product && <div className="mini-art"><ProductArt kind={product.kind} tone={product.tone} compact/></div>}
-            <div><b>{item.name || product?.name}</b><small>{money(item.price ?? product?.price ?? 0, item.currency || 'USD')}</small></div>
+            <div><b>{item.name || product?.name}</b><small>{money(item.price ?? product?.price ?? 0, item.currency || 'USD')}</small>{item.reason && <small className="chat-reason">{item.reason}</small>}</div>
             {product && product.available > 0 && <button onClick={() => addToCart(product.id)}>Add</button>}
           </div>;
         })}
