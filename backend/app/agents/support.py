@@ -340,8 +340,10 @@ class LocalSupport:
                       "delivered": "اتسلّم", "cancelled": "اتلغى",
                       "returned": "رجع واتعمل استرداد"}.get(order["status"], order["status"])
             return f"طلب #{order['id']} ({items}): {status}. آخر تحديث {order['last_update']}."
-        return (f"Order #{order['id']} ({items}) is {order['status']} "
-                f"({order['status_meaning']}), last updated {order['last_update']}.")
+        meaning = order["status_meaning"]
+        detail = f" ({meaning})" if meaning != order["status"] else ""
+        return (f"Order #{order['id']} ({items}) is {order['status']}{detail}, "
+                f"last updated {order['last_update']}.")
 
     def invoke(self, request: SupportInput) -> SupportOutput:
         text = request["message"]
