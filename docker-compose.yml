@@ -21,7 +21,7 @@ services:
       retries: 10
 
   qdrant:
-    image: qdrant/qdrant:v1.14.1
+    image: qdrant/qdrant:v1.20.2   # keep within one minor version of qdrant-client
     container_name: souq-qdrant
     ports:
       - "6333:6333"
