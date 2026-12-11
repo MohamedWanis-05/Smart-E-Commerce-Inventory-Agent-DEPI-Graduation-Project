@@ -5,6 +5,8 @@ with LangGraph helps customers find products and get support, and keeps the
 store's inventory healthy. It uses Retrieval-Augmented Generation (RAG),
 tool calling and structured outputs validated with Pydantic.
 
+Documentation: [architecture](docs/architecture.md) · [API reference](docs/api.md)
+
 ---
 
 ## ✨ Key Features
@@ -21,7 +23,7 @@ tool calling and structured outputs validated with Pydantic.
 ## 🛠️ Tech Stack
 
 * **Agents:** LangGraph, LangChain
-* **LLM:** OpenAI (gpt-4o-mini)
+* **LLM:** OpenAI, Groq or Gemini (chosen with `LLM_PROVIDER`)
 * **Vector DB:** Qdrant
 * **Database:** PostgreSQL 16, SQLAlchemy 2, Alembic
 * **Backend:** Python 3.11+, FastAPI, Pydantic
