@@ -78,8 +78,8 @@ Requires Docker Desktop. From the repository root:
 copy .env.example .env
 docker compose up -d                                   # PostgreSQL 16 + Qdrant
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\alembic.exe upgrade head               # create the tables
-.\.venv\Scripts\python.exe -m backend.app.db.seed      # demo catalog + 45 days of sales
+.\.venv\Scripts\python.exe -m alembic upgrade head     # create / update the tables
+.\.venv\Scripts\python.exe -m backend.app.db.seed      # demo catalog, sales history, accounts
 ```
 
 Reseed with `python -m backend.app.db.seed --reset`. After changing a model in
@@ -101,14 +101,115 @@ Additions to the Blueprint schema, required by the Inventory Agent:
 (lead time, pack size, unit cost, preferred supplier) and `stock_alerts`.
 Daily sales come from `inventory_transactions` rows with `reason = 'sale'`.
 
-Run the Inventory Agent once against the database:
+Run the Inventory Agent once against the database (without `OPENAI_API_KEY`
+it uses the deterministic rules path):
 
 ```powershell
-.\.venv\Scripts\python.exe -c "from backend.app.db.inventory_port import PostgresInventoryPort; from backend.app.agents.inventory.factory import create_inventory_agent; print(create_inventory_agent(PostgresInventoryPort()).run_cycle())"
+.\.venv\Scripts\python.exe -c "from backend.app.agents.inventory.service import run_inventory_review_sync as r; print(r().summary)"
 ```
 
-Database integration tests run only when `TEST_DATABASE_URL` points at an empty,
-disposable database; see `tests/test_db.py`.
+Database and API tests run only when `TEST_DATABASE_URL` points at an empty,
+disposable database (its data is wiped); see `tests/test_db.py` and
+`tests/test_api.py`:
+
+```powershell
+docker exec souq-postgres createdb -U souq souq_test
+$env:TEST_DATABASE_URL = "postgresql+psycopg://souq:souq_dev_password@localhost:5432/souq_test"
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+## Backend API
+
+One FastAPI app serves everything. After the database steps above:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --port 8000
+```
+
+Open http://127.0.0.1:8000/docs to try every endpoint. Click **Authorize** and
+paste the `access_token` from `POST /api/v1/auth/login`.
+
+Demo accounts created by the seed:
+
+| Email | Password | Role |
+|-------|----------|------|
+| `admin@souq.local` | `admin12345` | admin |
+| `customer@souq.local` | `customer12345` | customer |
+
+All routes are under `/api/v1` (Blueprint section 7):
+
+| Area | Endpoints |
+|------|-----------|
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` |
+| Catalog | `GET /products` (`q`, `category`, `min_price`, `max_price`, `in_stock`, `limit`, `offset`), `GET /products/{id}`, `GET /categories` |
+| Cart | `GET /cart`, `POST /cart/items`, `PATCH /cart/items/{id}`, `DELETE /cart/items/{id}` |
+| Orders | `POST /orders` (from the cart), `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel` |
+| Returns | `POST /returns`, `GET /returns` |
+| Support chat | `POST /support/chat` (signed in; order status, returns, store policies) |
+| Admin: catalog | `POST /products`, `PATCH /products/{id}` |
+| Admin: orders | `GET /admin/orders`, `PATCH /admin/orders/{id}/status`, `GET /admin/returns`, `PATCH /admin/returns/{id}` |
+| Admin: inventory | `GET /inventory`, `POST /inventory/{product_id}/adjust`, `GET /inventory/alerts`, `POST /inventory/alerts/{id}/resolve` |
+| Admin: agent | `POST /inventory/review` (runs the Inventory Agent now; `?wait=true` waits for the report), `GET /inventory/review` |
+| Admin: purchase orders | `GET /purchase-orders?status=pending_approval`, `GET /purchase-orders/{id}`, `POST /purchase-orders/{id}/approve`, `/reject`, `/mark-ordered`, `/receive` |
+
+Business rules worth knowing:
+
+* Placing an order locks the stock rows, so two customers cannot buy the same
+  last unit. Stock is deducted at checkout; cancelling puts it back.
+* Order status: `pending -> confirmed -> processing -> shipped -> delivered`.
+  Customers can cancel while `pending` or `confirmed`.
+* Purchase orders from the agent start as `pending_approval`. Only an admin
+  approves or rejects them. Receiving a PO adds the stock and closes the
+  product's open alerts.
+* The Inventory Agent also runs every `INVENTORY_INTERVAL_MINUTES` (default 60)
+  inside the API process. Set `INVENTORY_ENABLED=false` to turn it off.
+* Set `JWT_SECRET` in `.env` to a long random value outside local development.
+
+## Support Agent
+
+`POST /api/v1/support/chat` answers a signed-in customer's questions about
+their orders, returns and the store policies (FR-3). Body:
+`{"message": "Where is order 12?", "history": []}`. The reply includes the
+orders and return requests it looked at and the policy sections it used:
+
+```json
+{"agent": "support", "reply": "...", "orders": [...], "returns": [...], "sources": [...]}
+```
+
+* **Tools:** `list_my_orders`, `get_order_status`, `search_policies`,
+  `create_return_request`, `list_my_returns`. All are bound to the signed-in
+  customer, so another customer's order is simply "not found".
+* **Returns** go through the same rules as `POST /returns`: delivered orders,
+  within 30 days, one open request per order.
+* **With `OPENAI_API_KEY`** a LangGraph tool-calling loop picks the tools
+  (`SUPPORT_MODEL`, default gpt-4o-mini; at most 5 tool rounds).
+* **Without a key** (or `SUPPORT_MODE=local`) keyword rules answer in English
+  or Egyptian Arabic, for example "فين الاوردر رقم 12" or "عايز ارجع طلب 12".
+
+## Store knowledge base (RAG)
+
+The Support Agent answers policy questions from the markdown files in
+`backend/app/knowledge/policies/` (shipping, returns, orders and payment,
+warranty and account). Each `## ` section is one searchable chunk; the
+`<!-- keywords: ... -->` line under it adds search terms, including Egyptian
+Arabic phrasings. Edit these files to change what the assistant says.
+
+Two search backends share one interface:
+
+* **Qdrant (semantic)**, used when `OPENAI_API_KEY` is set and the collection
+  exists. Index it after `docker compose up -d`, and again after editing the
+  policies:
+
+  ```powershell
+  .\.venv\Scripts\python.exe -m backend.app.rag.seed_knowledge
+  ```
+
+* **Local keyword search**, used with no API key, when Qdrant is unreachable,
+  or with `KNOWLEDGE_MODE=local`. No setup needed.
+
+The demo catalog in `src/catalog.json` has 30 products across Audio, Tech,
+Outdoors and Home. The database seed, the Qdrant product index and the
+storefront all read it, so product IDs match everywhere.
 
 ## React frontend
 
@@ -145,7 +246,7 @@ budget and starts without a Qdrant seed.
 
 ```cmd
 set "SALES_MODE=local"
-.\.venv\Scripts\python.exe -m uvicorn backend.app.sales_api:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
 ### Run with OpenAI and Qdrant
@@ -158,7 +259,7 @@ set `OPENAI_API_KEY` in that terminal. Run these commands in the same terminal.
 $env:SALES_QDRANT_PATH = ".sales-qdrant"
 $env:SALES_QDRANT_COLLECTION = "sales_demo"
 .\.venv\Scripts\python.exe -m backend.app.seed_catalog
-.\.venv\Scripts\python.exe -m uvicorn backend.app.sales_api:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
 The seed indexes the six storefront products from `src/catalog.json` using the
@@ -169,8 +270,8 @@ server instead, leave `SALES_QDRANT_PATH` unset and set `SALES_QDRANT_URL`.
 
 Start Vite in a second terminal. Open chat and try **Headphones under $150 USD**.
 The storefront shows the returned catalog products and lets you add matching
-items to the cart. Vite proxies `POST /api/sales/chat` to port 8000 in dev and
-preview. A deployed storefront needs the same route forwarded to the API.
+items to the cart. Vite proxies every `/api` route to port 8000 in dev and
+preview. A deployed storefront needs the same routes forwarded to the API.
 
 ### Build and preview
 

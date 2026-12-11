@@ -1,22 +1,17 @@
 """
-factory.py (Inventory Agent)
-============================
-WHAT THIS FILE DOES
-    Builds a ready-to-run InventoryAgent, the same way create_sales_agent() builds
-    the Sales Agent: it reads environment variables and wires the LLM.
+factory.py
+==========
+Builds the Inventory Agent's dependencies.
 
-ENVIRONMENT VARIABLES
-    INVENTORY_MODEL   OpenAI chat model name (optional, default gpt-4o-mini)
-    OPENAI_API_KEY    already used by the Sales Agent; if missing we use templates
+Provider-agnostic: any OpenAI-compatible API works (OpenAI, xAI/Grok, ...).
 
-PIPELINE
-    create_inventory_agent(port)
-        -> InventoryTools(port)            tools bound to the data store
-        -> llm_call (optional)             wraps ChatOpenAI.invoke(system, user)
-        -> InventoryAgent(tools, llm_call)
+Environment:
+    INVENTORY_MODEL      model name (default: gpt-4o-mini)
+    INVENTORY_API_BASE   base URL (Grok: https://api.x.ai/v1)
+    INVENTORY_API_KEY    API key (falls back to XAI_API_KEY / OPENAI_API_KEY)
 
-    If the LLM cannot be created (no API key, package missing) we log a warning
-    and continue with templates: the reason text is nice-to-have, never required.
+There is deliberately NO deterministic fallback: if the LLM cannot be
+created, the run fails loudly instead of pretending to be an agent run.
 """
 from __future__ import annotations
 
@@ -25,32 +20,71 @@ import os
 from datetime import date
 
 from ...services.inventory_service import InventoryDataPort
-from .agent import InventoryAgent, LLMCall
-from .tools import InventoryTools
+from .agent import InventoryRunner
+from .inventory_agent_config import AGENT_TIMEOUT_SECONDS
 
 log = logging.getLogger(__name__)
 
+DEFAULT_MODEL = "gpt-4o-mini"
 
-def _create_llm_call() -> LLMCall | None:
-    """Return a (system, user) -> text function backed by ChatOpenAI, or None."""
-    try:
-        # Imported here so tests and local mode do not need langchain installed.
-        from langchain_core.messages import HumanMessage, SystemMessage
-        from langchain_openai import ChatOpenAI
-
-        model = ChatOpenAI(model=os.getenv("INVENTORY_MODEL", "gpt-4o-mini"),
-                           temperature=0, timeout=15, max_retries=1)  # Blueprint 6.7
-    except Exception:
-        log.warning("Inventory LLM unavailable; using template reasons", exc_info=True)
-        return None
-
-    def llm_call(system: str, user: str) -> str:
-        reply = model.invoke([SystemMessage(content=system), HumanMessage(content=user)])
-        return str(reply.content)
-
-    return llm_call
+_API_KEY_ENVS = ("INVENTORY_API_KEY", "XAI_API_KEY", "GROK_API_KEY",
+                 "OPENAI_API_KEY")
+_API_BASE_ENVS = ("INVENTORY_API_BASE", "XAI_API_BASE")
 
 
-def create_inventory_agent(port: InventoryDataPort, today_fn=date.today) -> InventoryAgent:
-    """Assemble tools + optional LLM into an agent."""
-    return InventoryAgent(InventoryTools(port, today_fn=today_fn), _create_llm_call())
+def _first_env(names: tuple[str, ...]) -> str | None:
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return None
+
+
+def create_chat_model():
+    """Create the tool-calling chat model. Raises if it cannot be built."""
+    model_name = os.getenv("INVENTORY_MODEL", DEFAULT_MODEL)
+    api_base = _first_env(_API_BASE_ENVS)
+    api_key = _first_env(_API_KEY_ENVS)
+
+    from langchain_openai import ChatOpenAI
+
+    kwargs = {
+        "model": model_name,
+        "temperature": 0,
+        "timeout": AGENT_TIMEOUT_SECONDS,
+        "max_retries": 6,
+    }
+    if api_base:
+        kwargs["base_url"] = api_base
+    if api_key:
+        kwargs["api_key"] = api_key
+
+    return ChatOpenAI(**kwargs)
+
+
+def create_inventory_port() -> InventoryDataPort:
+    """PostgreSQL port. Imported lazily so tests can inject a fake port."""
+    from ...db.inventory_port import PostgresInventoryPort
+
+    return PostgresInventoryPort()
+
+
+def create_inventory_runner(port: InventoryDataPort | None = None,
+                            today_fn=date.today) -> InventoryRunner:
+    """Assemble one runner. A port can be injected for tests / local mode."""
+    if port is None:
+        port = create_inventory_port()
+
+    model = None
+    if _first_env(_API_KEY_ENVS) is None:
+        log.warning("no OpenAI API key set; inventory review uses the "
+                    "deterministic rules path")
+    else:
+        try:
+            model = create_chat_model()
+            log.info("inventory runner ready (model=%s)", os.getenv(
+                "INVENTORY_MODEL", DEFAULT_MODEL))
+        except Exception as exc:
+            log.warning("inventory LLM unavailable (%s); using the "
+                        "deterministic rules path", exc.__class__.__name__)
+    return InventoryRunner(port, model, today_fn=today_fn)

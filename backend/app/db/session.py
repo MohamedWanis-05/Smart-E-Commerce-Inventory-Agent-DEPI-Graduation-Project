@@ -49,6 +49,11 @@ def session_scope(factory: sessionmaker[Session] | None = None) -> Iterator[Sess
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency: `db: Session = Depends(get_db)`."""
+    """FastAPI dependency: `db: Session = Depends(get_db)`.
+
+    Write endpoints call db.commit() themselves before returning, so the
+    client never gets a success response for data that was not saved. Any
+    exception rolls the request's work back.
+    """
     with session_scope() as session:
         yield session
