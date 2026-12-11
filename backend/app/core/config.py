@@ -61,10 +61,12 @@ class Settings:
 
 
 def agent_mode(mode_env: str) -> str:
-    """'llm' when an OpenAI key is set and <mode_env> is not 'local', else 'local'."""
+    """'llm' when the LLM provider's key is set (see core/llm.py) and <mode_env>
+    is not 'local', else 'local'."""
+    from .llm import is_configured
     if os.getenv(mode_env, "").strip().lower() == "local":
         return "local"
-    return "llm" if os.getenv("OPENAI_API_KEY", "").strip() else "local"
+    return "llm" if is_configured() else "local"
 
 
 @lru_cache(maxsize=1)

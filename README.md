@@ -166,6 +166,40 @@ Business rules worth knowing:
   inside the API process. Set `INVENTORY_ENABLED=false` to turn it off.
 * Set `JWT_SECRET` in `.env` to a long random value outside local development.
 
+## Choosing the LLM provider (OpenAI or free Gemini)
+
+All agents get their models from `backend/app/core/llm.py`, so one setting in
+`.env` switches the whole system:
+
+| `LLM_PROVIDER` | Key in `.env` | Chat model | Embeddings | Cost |
+|----------------|---------------|------------|------------|------|
+| `openai` (default) | `OPENAI_API_KEY` | gpt-4o-mini | text-embedding-3-small | paid credits |
+| `gemini` | `GEMINI_API_KEY` | gemini-2.5-flash | gemini-embedding-001 | free tier (rate limited) |
+
+To use Gemini for free:
+
+1. Create a key at https://aistudio.google.com/apikey
+2. In `.env`:
+   ```
+   LLM_PROVIDER=gemini
+   GEMINI_API_KEY=...
+   ```
+3. Rebuild the Qdrant indexes, because Gemini embeddings have a different
+   size than OpenAI's:
+   ```powershell
+   .\.venv\Scripts\python.exe -m backend.app.seed_catalog
+   .\.venv\Scripts\python.exe -m backend.app.rag.seed_knowledge
+   ```
+4. Restart the API. The first log lines show the provider and each agent's
+   mode, for example
+   `LLM provider: gemini chat=gemini-2.5-flash embeddings=gemini-embedding-001 key=set`.
+
+Optional overrides: `LLM_MODEL` (chat model for every agent), per-agent
+`SALES_MODEL`, `SUPPORT_MODEL`, `SUPERVISOR_MODEL`, `INVENTORY_MODEL`,
+`EMBEDDING_MODEL`, and `LLM_BASE_URL` / `LLM_API_KEY` for another
+OpenAI-compatible provider. Gemini is reached through its OpenAI-compatible
+endpoint; structured outputs use function calling there.
+
 ## Supervisor, guardrails and chat history
 
 `POST /api/v1/chat` is the one chat endpoint for the storefront (FR-1). The

@@ -21,7 +21,7 @@ SAFETY
     * At most MAX_TOOL_ROUNDS tool rounds, then one final answer without tools.
 
 MODES
-    LLM    OPENAI_API_KEY set: model picks tools (gpt-4o-mini by default).
+    LLM    provider key set (core/llm.py: OpenAI or Gemini): model picks tools.
     local  no key, or SUPPORT_MODE=local: LocalSupport answers with keyword
            rules and the same tools, in English or Arabic.
 """
@@ -419,7 +419,6 @@ def create_support_agent(user_id: int, knowledge: KnowledgeBase | None = None,
                          session_factory=session_factory)
     if not _use_llm():
         return LocalSupport(ctx)
-    from langchain_openai import ChatOpenAI
-    model = ChatOpenAI(model=os.getenv("SUPPORT_MODEL", "gpt-4o-mini"), temperature=0,
-                       timeout=30, max_retries=2)
+    from ..core import llm
+    model = llm.chat_model("SUPPORT_MODEL", timeout=30, max_retries=2)
     return LLMSupport(model, ctx)

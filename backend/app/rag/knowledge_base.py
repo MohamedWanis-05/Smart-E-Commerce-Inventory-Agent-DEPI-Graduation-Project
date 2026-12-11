@@ -171,7 +171,8 @@ def seed(client, embeddings, collection: str = DEFAULT_COLLECTION,
 
 
 def _has_api_key() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY", "").strip())
+    from ..core.llm import is_configured
+    return is_configured()
 
 
 def describe_mode() -> str:

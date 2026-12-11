@@ -6,10 +6,12 @@ from typing import Literal, NotRequired, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import StructuredTool
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, model_validator
 from qdrant_client import QdrantClient, models
+
+from ..core import llm
+from ..core.llm import structured
 
 
 class Intent(BaseModel):
@@ -137,9 +139,9 @@ def messages(prompt: str, **data):
 
 def build_sales_agent(model, catalog):
     """Compile a reusable graph. The catalog exposes search(query, intent)."""
-    extractor = model.with_structured_output(Intent)
-    recommender = model.with_structured_output(Recommendation)
-    no_match = model.with_structured_output(Reply)
+    extractor = structured(model, Intent)
+    recommender = structured(model, Recommendation)
+    no_match = structured(model, Reply)
 
     def extract(state: State):
         return {"intent": extractor.invoke(messages(
@@ -203,9 +205,8 @@ def build_sales_agent(model, catalog):
 
 
 def create_embeddings():
-    return OpenAIEmbeddings(
-        model=os.getenv("SALES_EMBEDDING_MODEL", "text-embedding-3-small")
-    )
+    # Provider and model come from .env (LLM_PROVIDER, EMBEDDING_MODEL).
+    return llm.embeddings()
 
 
 def create_qdrant_client():
@@ -219,7 +220,7 @@ def create_qdrant_client():
 
 
 def create_sales_agent():
-    model = ChatOpenAI(model=os.getenv("SALES_MODEL", "gpt-4o-mini"), temperature=0)
+    model = llm.chat_model("SALES_MODEL")
     return build_sales_agent(
         model, QdrantCatalog(
             create_qdrant_client(), create_embeddings(), os.getenv("SALES_QDRANT_COLLECTION", "products")

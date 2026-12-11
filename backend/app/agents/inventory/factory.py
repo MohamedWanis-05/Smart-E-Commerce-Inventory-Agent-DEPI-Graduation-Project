@@ -3,15 +3,14 @@ factory.py
 ==========
 Builds the Inventory Agent's dependencies.
 
-Provider-agnostic: any OpenAI-compatible API works (OpenAI, xAI/Grok, ...).
-
-Environment:
-    INVENTORY_MODEL      model name (default: gpt-4o-mini)
+Model: the shared provider from core/llm.py (LLM_PROVIDER=openai or gemini),
+or a dedicated OpenAI-compatible provider for inventory only:
+    INVENTORY_MODEL      model name (default: the provider's chat model)
     INVENTORY_API_BASE   base URL (Grok: https://api.x.ai/v1)
-    INVENTORY_API_KEY    API key (falls back to XAI_API_KEY / OPENAI_API_KEY)
+    INVENTORY_API_KEY    API key (or XAI_API_KEY / GROK_API_KEY)
 
-There is deliberately NO deterministic fallback: if the LLM cannot be
-created, the run fails loudly instead of pretending to be an agent run.
+Without any API key the runner uses the deterministic rules path
+(analyze_stock -> create_alert -> create_po_draft), so reviews still work.
 """
 from __future__ import annotations
 
@@ -27,8 +26,9 @@ log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gpt-4o-mini"
 
-_API_KEY_ENVS = ("INVENTORY_API_KEY", "XAI_API_KEY", "GROK_API_KEY",
-                 "OPENAI_API_KEY")
+# A dedicated inventory provider (e.g. Grok). Without one, the shared provider
+# from core/llm.py (LLM_PROVIDER: OpenAI or Gemini) is used.
+_API_KEY_ENVS = ("INVENTORY_API_KEY", "XAI_API_KEY", "GROK_API_KEY")
 _API_BASE_ENVS = ("INVENTORY_API_BASE", "XAI_API_BASE")
 
 
@@ -42,10 +42,13 @@ def _first_env(names: tuple[str, ...]) -> str | None:
 
 def create_chat_model():
     """Create the tool-calling chat model. Raises if it cannot be built."""
-    model_name = os.getenv("INVENTORY_MODEL", DEFAULT_MODEL)
     api_base = _first_env(_API_BASE_ENVS)
     api_key = _first_env(_API_KEY_ENVS)
+    if api_key is None:
+        from ...core import llm
+        return llm.chat_model("INVENTORY_MODEL", timeout=AGENT_TIMEOUT_SECONDS, max_retries=6)
 
+    model_name = os.getenv("INVENTORY_MODEL", DEFAULT_MODEL)
     from langchain_openai import ChatOpenAI
 
     kwargs = {
@@ -71,7 +74,8 @@ def create_inventory_port() -> InventoryDataPort:
 
 def describe_mode() -> str:
     """'llm' when an API key is configured, else 'rules' (for logs)."""
-    return "llm" if _first_env(_API_KEY_ENVS) else "rules"
+    from ...core.llm import is_configured
+    return "llm" if (_first_env(_API_KEY_ENVS) or is_configured()) else "rules"
 
 
 def create_inventory_runner(port: InventoryDataPort | None = None,
@@ -81,8 +85,8 @@ def create_inventory_runner(port: InventoryDataPort | None = None,
         port = create_inventory_port()
 
     model = None
-    if _first_env(_API_KEY_ENVS) is None:
-        log.warning("no OpenAI API key set; inventory review uses the "
+    if describe_mode() == "rules":
+        log.warning("no LLM API key set; inventory review uses the "
                     "deterministic rules path")
     else:
         try:
