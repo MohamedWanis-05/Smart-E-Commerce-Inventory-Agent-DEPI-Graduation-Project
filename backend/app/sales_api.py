@@ -28,7 +28,23 @@ def sales_agent():
     # embedding provider (the LLM agent searches the catalog in Qdrant).
     if sales_mode() == "local":
         return LocalSales()
-    return create_sales_agent()
+    return _WithLocalFallback(create_sales_agent())
+
+
+class _WithLocalFallback:
+    """If the LLM agent fails (provider error, malformed output), answer with
+    the keyword search instead of failing the whole chat request."""
+
+    def __init__(self, agent):
+        self.agent = agent
+
+    def invoke(self, request):
+        try:
+            return self.agent.invoke(request)
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Sales Agent failed (%s); using keyword search", exc.__class__.__name__)
+            return LocalSales().invoke(request)
 
 
 class ChatRequest(BaseModel):

@@ -30,6 +30,13 @@ def _catalog_categories() -> dict[str, str]:
 
 
 CATEGORIES = _catalog_categories()
+# The store prices everything in one currency; a budget without one means it.
+STORE_CURRENCY = (os.getenv("STORE_CURRENCY", "").strip().upper() or "USD")
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+
+
+def reply_language(message: str) -> str:
+    return "Egyptian Arabic" if _ARABIC.search(message) else "English"
 
 
 class Intent(BaseModel):
@@ -49,7 +56,7 @@ class Intent(BaseModel):
             raise ValueError("Search requires a query")
         if self.action == "search":
             if (self.min_price is not None or self.max_price is not None) and not self.currency:
-                raise ValueError("Price filters require a currency")
+                self.currency = STORE_CURRENCY
             if self.min_price is not None and self.max_price is not None:
                 if self.min_price > self.max_price:
                     raise ValueError("Minimum price exceeds maximum price")
@@ -142,11 +149,14 @@ search and describe the product, required features and intended use in query.
 Separate hard requirements from preferences. Extract explicit price bounds,
 currency code and exact catalog category when supplied. Use null for missing
 filters. Catalog categories: {categories}. Headphones, earbuds and speakers are
-Audio; use null when unsure. Ask for clarification if the target or budget
-currency is ambiguous. Use out_of_scope for orders, returns, stock administration
-and unrelated topics. Write clarification and handoff replies in the customer's
-language and dialect.
-""".replace("{categories}", ", ".join(sorted(set(CATEGORIES.values()))) or "none listed")
+Audio; use null when unsure. All prices are in {currency}: a budget with "$" or
+no currency is {currency}, so never ask which currency. "Cheaper" means a lower
+max_price than the products already suggested. Ask for clarification only if you
+cannot tell what product the customer wants. Use out_of_scope for orders,
+returns, stock administration and unrelated topics. Write clarification and
+handoff replies in reply_language.
+""".replace("{categories}", ", ".join(sorted(set(CATEGORIES.values()))) or "none listed").replace(
+    "{currency}", STORE_CURRENCY)
 
 RECOMMEND = """
 Rank up to three candidates based on customer requirements and preferences.
@@ -186,8 +196,14 @@ def build_sales_agent(model, catalog):
 
     def extract(state: State):
         intent = extractor.invoke(messages(
-            EXTRACT, message=state["message"], history=state.get("history", [])[-8:]
+            EXTRACT, message=state["message"], history=state.get("history", [])[-8:],
+            reply_language=reply_language(state["message"]),
         ))
+        if (intent.action == "clarify" and not intent.currency and intent.query.strip()
+                and (intent.min_price is not None or intent.max_price is not None)):
+            # A product and a budget are enough to search; the model sometimes
+            # still asks which currency, though the store has only one.
+            intent = intent.model_copy(update={"action": "search", "currency": STORE_CURRENCY})
         log.info("intent: action=%s category=%s currency=%s price=%s-%s query=%r",
                  intent.action, intent.category, intent.currency, intent.min_price,
                  intent.max_price, intent.query)
@@ -230,14 +246,14 @@ def build_sales_agent(model, catalog):
         if products:
             for item in products.values():
                 item["reason"] = _without_name(item["reason"], item["name"])
-            arabic = bool(re.search(r"[\u0600-\u06FF]", state["message"]))
+            arabic = bool(_ARABIC.search(state["message"]))
             reply = ("دي أنسب الاختيارات ليك:" if arabic else
                      "Here are my top picks:" if len(products) > 1 else "Here is my top pick:")
         elif intent.action == "search":
             reply = no_match.invoke(messages(
                 "Say no suitable products were found. Ask which preference can be relaxed. "
-                "Use the customer's language and omit product names.",
-                message=state["message"],
+                "Write it in reply_language and omit product names.",
+                message=state["message"], reply_language=reply_language(state["message"]),
             )).reply
         return {"agent": "sales", "reply": reply, "products": list(products.values())}
 

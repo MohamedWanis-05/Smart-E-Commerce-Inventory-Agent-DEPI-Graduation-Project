@@ -63,6 +63,27 @@ class SalesTests(unittest.TestCase):
         self.assertEqual(result["reply"], self.extractor.invoke.return_value.reply)
         self.model.bind_tools.assert_not_called()
 
+    def test_budget_without_currency_uses_the_store_currency(self):
+        intent = Intent(action="search", query="headphones", category=None, currency=None,
+                        min_price=None, max_price=150, requirements=[], preferences=[], reply="")
+        self.assertEqual(intent.currency, "USD")
+
+    def test_currency_question_with_a_budget_searches_instead(self):
+        self.extractor.invoke.return_value = self.intent.model_copy(update={
+            "action": "clarify", "currency": None, "reply": "Which currency?",
+        })
+        result = self.graph.invoke({"message": "something cheaper for the gym"})
+        self.model.bind_tools.assert_called()
+        self.assertNotEqual(result["reply"], "Which currency?")
+
+    def test_reply_language_follows_the_latest_message(self):
+        from backend.app.agents.sales import reply_language
+        self.assertEqual(reply_language("something cheaper for the gym"), "English")
+        self.assertEqual(reply_language("عايز حاجة ارخص"), "Egyptian Arabic")
+        self.graph.invoke({"message": "Headset for calls"})
+        sent = self.extractor.invoke.call_args.args[0][1].content
+        self.assertIn('"reply_language": "English"', sent)
+
     def test_empty_catalog_result_returns_reply(self):
         self.extractor.invoke.return_value = self.intent.model_copy(update={"max_price": 100})
         result = self.graph.invoke({"message": "Headset under EGP 100"})
@@ -108,3 +129,13 @@ class CategoryFilterTests(unittest.TestCase):
     def test_prompt_lists_the_catalog_categories(self):
         from backend.app.agents.sales import EXTRACT
         self.assertIn("Catalog categories: Audio, Home, Outdoors, Tech", EXTRACT)
+
+
+class FallbackTests(unittest.TestCase):
+    def test_a_failing_llm_agent_falls_back_to_keyword_search(self):
+        from backend.app.sales_api import _WithLocalFallback
+        broken = Mock()
+        broken.invoke.side_effect = ValueError("bad structured output")
+        result = _WithLocalFallback(broken).invoke({"message": "headphones under $150"})
+        self.assertEqual(result["agent"], "sales")
+        self.assertTrue(result["products"])
