@@ -1,0 +1,9 @@
+.env*
+*.local
+.venv
+.integration-backup
+design-reference
+tests
+node_modules
+dist
+__pycache__
