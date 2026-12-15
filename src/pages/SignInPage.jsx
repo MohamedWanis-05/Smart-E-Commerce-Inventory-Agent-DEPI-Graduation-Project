@@ -56,6 +56,5 @@ export default function SignInPage({ user, onSignedIn, onSignOut, navigate, noti
     </form>
     <div className="or-line"><span/> or <span/></div>
     <button className="btn outline full" onClick={() => { setMode(registering ? 'signin' : 'register'); setError(''); }}>{registering ? 'I already have an account' : 'Create an account'} <Icon name="arrow" size={16}/></button>
-    <p className="demo-signin-note"><Icon name="sparkle" size={15}/> Demo accounts: customer@souq.local / customer12345 · admin@souq.local / admin12345</p>
   </section></main>;
 }
