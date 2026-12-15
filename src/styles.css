@@ -100,4 +100,4 @@
 .low-stock-title{margin-top:18px}
 @media (max-width:760px){.admin-row{grid-template-columns:1fr 1fr}.row-actions{justify-content:flex-start;grid-column:1/-1}}
 
-.chat-product .chat-reason { display: block; margin-top: 4px; font-size: 13px; line-height: 1.4; opacity: .85; }
+.chat-product .chat-reason{display:block;margin-top:3px;font-size:8px;line-height:1.45;color:#302d64;overflow-wrap:anywhere}
